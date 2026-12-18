@@ -1,4 +1,4 @@
-"""Unit tests for cross-repo train-workbench paths, data guards, prelabels, and model publishing."""
+"""Unit tests for cross-repo train paths, data guards, prelabels, and model publishing."""
 
 from __future__ import annotations
 

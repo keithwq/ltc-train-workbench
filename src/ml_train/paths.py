@@ -1,4 +1,4 @@
-"""Cross-repository path resolution for code/train-workbench, code/ts, code/sanjia, and research/mi1602-ltc-ml."""
+"""Cross-repository path resolution for code/train, code/ts, code/sanjia, and research/mi1602-ltc-ml."""
 
 from __future__ import annotations
 
@@ -89,6 +89,6 @@ def get_experiments_dir(research_root: Path | None = None) -> Path:
 
 
 def get_candidate_models_dir(workbench_root: Path | None = None) -> Path:
-    """Return path to staging candidate ONNX models inside train-workbench."""
+    """Return path to staging candidate ONNX models inside train."""
     wb = Path(workbench_root) if workbench_root is not None else WORKBENCH_ROOT
     return wb / "artifacts" / "candidate_models"

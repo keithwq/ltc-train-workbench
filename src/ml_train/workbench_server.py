@@ -115,7 +115,7 @@ def create_app(
     ts_root: Path | None = None,
     enable_live_capture: bool = True,
 ) -> web.Application:
-    """Create the train-workbench aiohttp web application."""
+    """Create the train aiohttp web application."""
     r_root = Path(research_root) if research_root is not None else get_research_root()
     w_root = Path(workbench_root) if workbench_root is not None else WORKBENCH_ROOT
     t_root = Path(ts_root) if ts_root is not None else get_ts_root()

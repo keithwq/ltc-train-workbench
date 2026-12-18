@@ -1,7 +1,7 @@
 # MI1602 Train Workbench (`:8769`) Design Specification
 
 **Date**: 2026-12-18  
-**Repository**: `d:\dev\code\train-workbench`  
+**Repository**: `d:\dev\code\train`  
 **Status**: Approved (`方案1` — Pure Python `aiohttp` + Zero-Build ES2019 Web Studio)
 
 ## 1. Goals & Architecture Boundaries

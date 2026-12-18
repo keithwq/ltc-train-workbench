@@ -1,6 +1,6 @@
-# `train-workbench` — MI1602 模型标注、训练、评测与权重发布工作台
+# `train` — MI1602 模型标注、训练、评测与权重发布工作台
 
-本仓库位于 `d:\dev\code\train-workbench`，与 `ts`（`:8765` 现场测试台）、`sanjia`（`:8768` 三方评估平台）及 `swj`（上位机）平级，专职承担热成像与动作模型的离线数据准备、PyTorch 训练、ONNX 导出、A/B 门禁验收与权重发布。
+本仓库位于 `d:\dev\code\train`，与 `ts`（`:8765` 现场测试台）、`sanjia`（`:8768` 三方评估平台）及 `swj`（上位机）平级，专职承担热成像与动作模型的离线数据准备、PyTorch 训练、ONNX 导出、A/B 门禁验收与权重发布。
 
 ## 跨仓协作关系
 
@@ -12,7 +12,7 @@
 
 ```powershell
 # 一键启动 5 页签 Web 工作台（默认仅绑定 127.0.0.1:8769，零前端构建依赖）
-d:\dev\code\train-workbench\.venv\Scripts\python.exe scripts/run_workbench.py --open-browser
+d:\dev\code\train\.venv\Scripts\python.exe scripts/run_workbench.py --open-browser
 ```
 
 工作台包含 5 个核心页签，并与命令行训练流水线共享同一套隔离校验与数据契约：
@@ -26,20 +26,20 @@ d:\dev\code\train-workbench\.venv\Scripts\python.exe scripts/run_workbench.py --
 
 ```powershell
 # 1. 导出预标注关键帧 (含 6ch features.npz -> artifacts/prelabels/)
-d:\dev\code\train-workbench\.venv\Scripts\python.exe scripts/export_prelabels.py
+d:\dev\code\train\.venv\Scripts\python.exe scripts/export_prelabels.py
 
 # 2. 训练场景分割与双人头肩模型 (candidate -> artifacts/candidate_models/)
-d:\dev\code\train-workbench\.venv\Scripts\python.exe src/ml_train/train_scene.py --real-annotations d:/dev/research/mi1602-ltc-ml/datasets/annotations/scene --out-model artifacts/candidate_models/thermal_scene_v1.onnx --manifest artifacts/candidate_models/model_manifest.json
+d:\dev\code\train\.venv\Scripts\python.exe src/ml_train/train_scene.py --real-annotations d:/dev/research/mi1602-ltc-ml/datasets/annotations/scene --out-model artifacts/candidate_models/thermal_scene_v1.onnx --manifest artifacts/candidate_models/model_manifest.json
 
 # 3. 训练时序动作与跌倒模型 (混合真实动作 JSON -> artifacts/candidate_models/)
-d:\dev\code\train-workbench\.venv\Scripts\python.exe src/ml_train/train_action.py --real-annotations d:/dev/research/mi1602-ltc-ml/datasets/annotations/actions --out-model artifacts/candidate_models/thermal_action_v1.onnx --manifest artifacts/candidate_models/model_manifest.json
+d:\dev\code\train\.venv\Scripts\python.exe src/ml_train/train_action.py --real-annotations d:/dev/research/mi1602-ltc-ml/datasets/annotations/actions --out-model artifacts/candidate_models/thermal_action_v1.onnx --manifest artifacts/candidate_models/model_manifest.json
 
 # 4. 运行 6 门禁 A/B 基准评测 (自动发现全部 holdout_eval/ -> research/experiments/<exp-id>/)
-d:\dev\code\train-workbench\.venv\Scripts\python.exe src/ml_train/benchmark_ab.py --models-dir artifacts/candidate_models --exp-id exp_manual_eval
+d:\dev\code\train\.venv\Scripts\python.exe src/ml_train/benchmark_ab.py --models-dir artifacts/candidate_models --exp-id exp_manual_eval
 
 # 5. 校验并发布合格 ONNX 权重到 code/ts 与 code/sanjia
-d:\dev\code\train-workbench\.venv\Scripts\python.exe scripts/publish_models.py --src-models-dir artifacts/candidate_models
+d:\dev\code\train\.venv\Scripts\python.exe scripts/publish_models.py --src-models-dir artifacts/candidate_models
 
 # 6. 运行工具链与 Web API 全量单元测试
-d:\dev\code\train-workbench\.venv\Scripts\python.exe -m unittest discover -s tests_unit -v
+d:\dev\code\train\.venv\Scripts\python.exe -m unittest discover -s tests_unit -v
 ```

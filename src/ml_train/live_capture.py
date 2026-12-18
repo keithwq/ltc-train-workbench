@@ -1,4 +1,4 @@
-"""Direct in-page MI1602 live thermal stream & lossless recording manager for train-workbench."""
+"""Direct in-page MI1602 live thermal stream & lossless recording manager for train."""
 
 from __future__ import annotations
 
