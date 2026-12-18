@@ -7,6 +7,7 @@ import io
 import json
 import os
 from pathlib import Path
+import shutil
 from typing import Any
 
 import numpy as np
@@ -16,6 +17,7 @@ from ml_train.paths import (
     ensure_thermal_kit_on_path,
     get_dataset_configs_path,
     get_research_root,
+    get_ts_root,
 )
 
 ensure_thermal_kit_on_path()
@@ -412,4 +414,117 @@ def inspect_dataset_health(
         "p50_c": round(float(np.percentile(t_arr, 50.0)), 2),
         "sequence": seq_stats,
         "status": "ok" if crc_fail == 0 else "crc_warn",
+    }
+
+
+LOCAL_SOURCE_BUCKETS: tuple[tuple[str, str], ...] = (
+    ("recordings", "现场刚录"),
+    ("samples", "本机教学样例"),
+    ("oss_cache", "云端缓存"),
+)
+
+
+def _validate_single_segment_name(name: str) -> str:
+    """Validate that a dataset/source name is a single safe path segment without traversal."""
+    clean = str(name or "").strip()
+    if not clean or "/" in clean or "\\" in clean or clean in (".", "..") or Path(clean).name != clean:
+        raise ValueError(f"Invalid dataset name '{name}': must be a single folder name")
+    return clean
+
+
+def list_local_sources(
+    ts_root: Path | None = None,
+    research_root: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Discover non-holdout local .bin sessions under sibling code/ts/data buckets."""
+    t_root = Path(ts_root) if ts_root is not None else get_ts_root()
+    r_root = Path(research_root) if research_root is not None else get_research_root()
+    data_dir = t_root / "data"
+    if not data_dir.is_dir():
+        return []
+
+    out: list[dict[str, Any]] = []
+    for bucket, label in LOCAL_SOURCE_BUCKETS:
+        bucket_dir = data_dir / bucket
+        if not bucket_dir.is_dir():
+            continue
+        subdirs = [p for p in bucket_dir.iterdir() if p.is_dir() and not p.is_symlink()]
+        if bucket == "recordings":
+            subdirs.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+        else:
+            subdirs.sort(key=lambda p: p.name)
+        for sub in subdirs:
+            if is_dataset_holdout(sub.name, research_root=r_root):
+                continue
+            frame_count = count_dataset_bins_fast(sub)
+            if frame_count <= 0:
+                continue
+            train_dst = r_root / "datasets" / "train_batches" / sub.name
+            already_imported = count_dataset_bins_fast(train_dst) > 0
+            out.append(
+                {
+                    "name": sub.name,
+                    "source_bucket": bucket,
+                    "source_label": label,
+                    "frame_count": frame_count,
+                    "already_imported": already_imported,
+                }
+            )
+    return out
+
+
+def import_local_source(
+    source_bucket: str,
+    name: str,
+    *,
+    ts_root: Path | None = None,
+    research_root: Path | None = None,
+) -> dict[str, Any]:
+    """Safely copy a non-holdout local session into datasets/train_batches/<name>."""
+    allowed_buckets = {b for b, _ in LOCAL_SOURCE_BUCKETS}
+    bucket_str = str(source_bucket or "").strip()
+    if bucket_str not in allowed_buckets:
+        raise ValueError(f"Unsupported source_bucket '{source_bucket}'; expected one of {sorted(allowed_buckets)}")
+
+    clean_name = _validate_single_segment_name(name)
+    r_root = Path(research_root) if research_root is not None else get_research_root()
+    assert_not_holdout(clean_name, research_root=r_root)
+
+    t_root = Path(ts_root) if ts_root is not None else get_ts_root()
+    bucket_root = (t_root / "data" / bucket_str).resolve()
+    src_dir = (bucket_root / clean_name).resolve()
+    try:
+        src_dir.relative_to(bucket_root)
+    except ValueError as exc:
+        raise PermissionError("Path traversal rejected") from exc
+
+    if not src_dir.is_dir():
+        raise FileNotFoundError(f"Local recording '{clean_name}' not found under {bucket_str}")
+
+    bins = list_dataset_bins(src_dir)
+    if not bins:
+        raise ValueError(f"Local recording '{clean_name}' contains no valid {SPI_FRAME_BYTES}-byte .bin frames")
+
+    dst_dir = (r_root / "datasets" / "train_batches" / clean_name).resolve()
+    dst_dir.mkdir(parents=True, exist_ok=True)
+
+    for bp in bins:
+        rel = bp.relative_to(src_dir)
+        target = dst_dir / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file() and target.stat().st_size == bp.stat().st_size:
+            continue
+        shutil.copy2(bp, target)
+
+    for meta_name in ("scenario.json", "metadata.json"):
+        meta_src = src_dir / meta_name
+        if meta_src.is_file() and not meta_src.is_symlink():
+            shutil.copy2(meta_src, dst_dir / meta_name)
+
+    _BIN_COUNT_CACHE.pop(str(dst_dir), None)
+    return {
+        "dataset": clean_name,
+        "source_bucket": bucket_str,
+        "frame_count": len(bins),
+        "path": str(dst_dir),
     }

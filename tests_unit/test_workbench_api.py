@@ -18,9 +18,9 @@ from ml_train.paths import ensure_thermal_kit_on_path, get_ts_root
 
 ensure_thermal_kit_on_path()
 
-from ml_train.workbench_server import create_app
+from ml_train.workbench_server import LIVE_CAPTURE_KEY, create_app
 from thermal_kit.analytics.simulator import encode_spi_frame
-from thermal_kit.protocol import HEIGHT, WIDTH
+from thermal_kit.protocol import HEIGHT, WIDTH, parse_spi_frame
 
 
 class TestWorkbenchServerApi(AioHTTPTestCase):
@@ -29,14 +29,26 @@ class TestWorkbenchServerApi(AioHTTPTestCase):
         base = Path(self._tmp.name)
         self.r_root = base / "research"
         self.w_root = base / "workbench"
+        self.t_root = base / "ts"
 
         # Build 1 training dataset and 1 strict holdout dataset with valid SPI frames
         train_ds = self.r_root / "datasets" / "train_batches" / "room_train_01"
         hold_ds = self.r_root / "datasets" / "holdout_eval" / "ASH01202_20261216_135208"
+        rec_src = self.t_root / "data" / "recordings" / "live_rec_01"
+        smp_src = self.t_root / "data" / "samples" / "sample_bed_01"
+        hold_src = self.t_root / "data" / "samples" / "ASH01202_20261216_135208"
         train_ds.mkdir(parents=True)
         hold_ds.mkdir(parents=True)
+        rec_src.mkdir(parents=True)
+        smp_src.mkdir(parents=True)
+        hold_src.mkdir(parents=True)
         (self.r_root / "experiments").mkdir(parents=True)
         self.w_root.mkdir(parents=True)
+        (self.t_root / "data").mkdir(parents=True, exist_ok=True)
+        (self.t_root / "data" / "devices.json").write_text(
+            json.dumps(["ASH01202", "ASH01203"]),
+            encoding="utf-8",
+        )
 
         for idx in range(12):
             temp = np.full((HEIGHT, WIDTH), 20.5, dtype=np.float32)
@@ -44,8 +56,17 @@ class TestWorkbenchServerApi(AioHTTPTestCase):
             raw = encode_spi_frame(temp, frame_counter=idx + 1, timestamp_ms=5000 + idx * 200)
             (train_ds / f"f_{idx:05d}.bin").write_bytes(raw)
             (hold_ds / f"f_{idx:05d}.bin").write_bytes(raw)
+            if idx < 4:
+                (rec_src / f"f_{idx:05d}.bin").write_bytes(raw)
+                (smp_src / f"f_{idx:05d}.bin").write_bytes(raw)
+                (hold_src / f"f_{idx:05d}.bin").write_bytes(raw)
 
-        return create_app(research_root=self.r_root, workbench_root=self.w_root)
+        return create_app(
+            research_root=self.r_root,
+            workbench_root=self.w_root,
+            ts_root=self.t_root,
+            enable_live_capture=False,
+        )
 
     async def tearDownAsync(self) -> None:
         await super().tearDownAsync()
@@ -242,3 +263,97 @@ class TestWorkbenchServerApi(AioHTTPTestCase):
         self.assertEqual(del_res.status, 200)
         final_list = await (await self.client.get("/api/missions")).json()
         self.assertEqual(final_list["missions"], [])
+
+    async def test_local_sources_discovery_import_and_guards(self) -> None:
+        res = await (await self.client.get("/api/local-sources")).json()
+        self.assertTrue(res["ok"])
+        names = [s["name"] for s in res["sources"]]
+        self.assertEqual(names[0], "live_rec_01")
+        self.assertIn("sample_bed_01", names)
+        self.assertNotIn("ASH01202_20261216_135208", names)
+
+        # Holdout import rejected with 403
+        deny_hold = await self.client.post(
+            "/api/local-sources/import",
+            json={"source_bucket": "samples", "name": "ASH01202_20261216_135208"},
+        )
+        self.assertEqual(deny_hold.status, 403)
+
+        # Path traversal and invalid bucket rejected
+        deny_trav = await self.client.post(
+            "/api/local-sources/import",
+            json={"source_bucket": "samples", "name": "../escape"},
+        )
+        self.assertIn(deny_trav.status, (400, 403))
+
+        deny_bucket = await self.client.post(
+            "/api/local-sources/import",
+            json={"source_bucket": "holdout_eval", "name": "live_rec_01"},
+        )
+        self.assertEqual(deny_bucket.status, 400)
+
+        # Valid import copies .bin frames into train_batches and marks already_imported
+        imp = await self.client.post(
+            "/api/local-sources/import",
+            json={"source_bucket": "recordings", "name": "live_rec_01"},
+        )
+        self.assertEqual(imp.status, 200)
+        imp_data = await imp.json()
+        self.assertEqual(imp_data["dataset"], "live_rec_01")
+        self.assertEqual(imp_data["frame_count"], 4)
+
+        ds_res = await (await self.client.get("/api/datasets")).json()
+        self.assertIn("live_rec_01", [d["name"] for d in ds_res["datasets"]])
+
+        res_after = await (await self.client.get("/api/local-sources")).json()
+        rec_entry = next(s for s in res_after["sources"] if s["name"] == "live_rec_01")
+        self.assertTrue(rec_entry["already_imported"])
+
+    async def test_inpage_live_recording_direct_to_train_batches(self) -> None:
+        st = await (await self.client.get("/api/live/status")).json()
+        self.assertTrue(st["ok"])
+        self.assertEqual(st["devices"][:2], ["ASH01202", "ASH01203"])
+        self.assertFalse(st["recorder"]["active"])
+
+        # Empty 0-frame recording must clean up after itself on stop
+        s_empty = await self.client.post(
+            "/api/live/record/start",
+            json={"device_id": "ASH01202", "scene_id": "s1_cooldown"},
+        )
+        self.assertEqual(s_empty.status, 200)
+        stop_empty = await (await self.client.post("/api/live/record/stop")).json()
+        self.assertTrue(stop_empty["recorder"]["discarded_empty"])
+
+        ds_before = await (await self.client.get("/api/datasets")).json()
+        names_before = {d["name"] for d in ds_before["datasets"]}
+
+        # Start recording s4_fall, feed 5 live synthetic SPI frames, inspect preview, stop -> auto appears in datasets
+        s_rec = await self.client.post(
+            "/api/live/record/start",
+            json={"device_id": "ASH01202", "scene_id": "s4_fall"},
+        )
+        self.assertEqual(s_rec.status, 200)
+
+        mgr = self.app[LIVE_CAPTURE_KEY]
+        for idx in range(5):
+            temp = np.full((HEIGHT, WIDTH), 21.0, dtype=np.float32)
+            temp[40:70, 50:80] = 33.5
+            raw = encode_spi_frame(temp, frame_counter=200 + idx, timestamp_ms=9000 + idx * 150)
+            fr = parse_spi_frame(raw, verify_crc=True)
+            await mgr.inject_frame_for_test(fr)
+
+        prev = await (await self.client.get("/api/live/frame")).json()
+        self.assertTrue(prev["has_frame"])
+        self.assertTrue(prev["image_base64"].startswith("data:image/png;base64,"))
+        self.assertEqual(prev["status"]["recorder"]["frame_count"], 5)
+
+        stop_res = await (await self.client.post("/api/live/record/stop")).json()
+        self.assertEqual(stop_res["recorder"]["frame_count"], 5)
+        self.assertFalse(stop_res["recorder"]["discarded_empty"])
+        rec_session_id = stop_res["recorder"]["session_id"]
+
+        ds_after = await (await self.client.get("/api/datasets")).json()
+        names_after = {d["name"]: d["frame_count"] for d in ds_after["datasets"]}
+        self.assertIn(rec_session_id, names_after)
+        self.assertEqual(names_after[rec_session_id], 5)
+        self.assertEqual(len(names_after), len(names_before) + 1)

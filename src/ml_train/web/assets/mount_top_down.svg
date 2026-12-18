@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 140" width="320" height="140">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#11192a"/>
+      <stop offset="100%" stop-color="#172236"/>
+    </linearGradient>
+    <linearGradient id="cone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.06"/>
+    </linearGradient>
+  </defs>
+  <rect width="320" height="140" rx="10" fill="url(#bg)"/>
+  <!-- Room floor & ceiling -->
+  <line x1="24" y1="16" x2="296" y2="16" stroke="#334563" stroke-width="2" stroke-linecap="round"/>
+  <line x1="24" y1="122" x2="296" y2="122" stroke="#334563" stroke-width="2" stroke-linecap="round"/>
+
+  <!-- Ceiling Sensor (Center Top-Down) -->
+  <rect x="142" y="16" width="36" height="10" rx="4" fill="#e2e8f0"/>
+  <circle cx="160" cy="26" r="3.5" fill="#38bdf8"/>
+
+  <!-- Vertical FOV Cone -->
+  <polygon points="156,28 164,28 242,120 78,120" fill="url(#cone)"/>
+  <line x1="156" y1="28" x2="78" y2="120" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="4 3"/>
+  <line x1="164" y1="28" x2="242" y2="120" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.2" stroke-dasharray="4 3"/>
+
+  <!-- Bed directly below -->
+  <rect x="96" y="102" width="128" height="20" rx="5" fill="#1e2d47" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="102" y="95" width="22" height="9" rx="3" fill="#334563"/>
+  <ellipse cx="164" cy="99" rx="30" ry="6" fill="#f59e0b" fill-opacity="0.88"/>
+</svg>

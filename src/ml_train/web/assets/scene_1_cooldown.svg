@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f1727"/>
+      <stop offset="100%" stop-color="#162238"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="420" height="250" rx="12" fill="url(#bg)"/>
+  <text x="210" y="24" fill="#e2e8f0" font-size="11.5" font-weight="600" text-anchor="middle">第 1 场三段连拍（不用停机，连续拍 45 秒）</text>
+
+  <!-- Panel 1: Empty bed 15s -->
+  <rect x="14" y="38" width="118" height="156" rx="9" fill="#0b111e" stroke="#27354f"/>
+  <rect x="26" y="48" width="94" height="20" rx="5" fill="rgba(56,189,248,0.14)"/>
+  <text x="73" y="62" fill="#7dd3fc" font-size="10.5" font-weight="600" text-anchor="middle">① 空床 15 秒</text>
+  <rect x="30" y="106" width="86" height="44" rx="5" fill="#18253c" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="36" y="116" width="14" height="24" rx="3" fill="#334563"/>
+  <text x="73" y="176" fill="#9aa8be" font-size="10" text-anchor="middle">人不在画面内</text>
+
+  <!-- Arrow 1->2 -->
+  <path d="M136,116 L146,116" stroke="#38bdf8" stroke-width="2"/>
+  <polygon points="144,111 151,116 144,121" fill="#38bdf8"/>
+
+  <!-- Panel 2: Lie down 15s -->
+  <rect x="151" y="38" width="118" height="156" rx="9" fill="#0b111e" stroke="#27354f"/>
+  <rect x="163" y="48" width="94" height="20" rx="5" fill="rgba(245,158,11,0.16)"/>
+  <text x="210" y="62" fill="#fde68a" font-size="10.5" font-weight="600" text-anchor="middle">② 上床躺 15 秒</text>
+  <rect x="167" y="106" width="86" height="44" rx="5" fill="#18253c" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="173" y="116" width="14" height="24" rx="3" fill="#334563"/>
+  <circle cx="195" cy="128" r="6" fill="#f59e0b"/>
+  <rect x="204" y="121" width="40" height="14" rx="7" fill="#f59e0b" fill-opacity="0.9"/>
+  <text x="210" y="176" fill="#fde68a" font-size="10" text-anchor="middle">正常平躺暖床</text>
+
+  <!-- Arrow 2->3 -->
+  <path d="M273,116 L283,116" stroke="#38bdf8" stroke-width="2"/>
+  <polygon points="281,111 288,116 281,121" fill="#38bdf8"/>
+
+  <!-- Panel 3: Leave & residual heat cooling 15s -->
+  <rect x="288" y="38" width="118" height="156" rx="9" fill="#0b111e" stroke="#f59e0b" stroke-opacity="0.55"/>
+  <rect x="300" y="48" width="94" height="20" rx="5" fill="rgba(34,197,94,0.14)"/>
+  <text x="347" y="62" fill="#86efac" font-size="10.5" font-weight="600" text-anchor="middle">③ 离开拍余温</text>
+  <rect x="304" y="106" width="86" height="44" rx="5" fill="#18253c" stroke="#38bdf8" stroke-width="1.5"/>
+  <rect x="310" y="116" width="14" height="24" rx="3" fill="#334563"/>
+  <!-- Faint dashed warm imprint cooling down -->
+  <ellipse cx="354" cy="128" rx="22" ry="9" fill="#f59e0b" fill-opacity="0.22" stroke="#f59e0b" stroke-dasharray="3 2" stroke-width="1.2"/>
+  <text x="347" y="176" fill="#86efac" font-size="10" text-anchor="middle">人走出房间等15s</text>
+
+  <!-- Bottom takeaway pill -->
+  <rect x="44" y="208" width="332" height="26" rx="13" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)"/>
+  <text x="210" y="225" fill="#bae6fd" font-size="11" font-weight="600" text-anchor="middle">目的：教模型认出「人走了，床垫热印子不是人」</text>
+</svg>

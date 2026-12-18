@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 200" width="480" height="200">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11192a"/>
+      <stop offset="100%" stop-color="#172236"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="3" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="480" height="200" rx="12" fill="url(#bg)"/>
+
+  <!-- Trajectory arc -->
+  <path d="M84 62 Q175 44 235 106 T392 78" fill="none" stroke="#38bdf8" stroke-opacity="0.35" stroke-width="2" stroke-dasharray="5 5"/>
+
+  <!-- 1. Standing figure (left, sky blue) -->
+  <g transform="translate(66,34)" fill="#38bdf8" opacity="0.88">
+    <circle cx="18" cy="12" r="8"/>
+    <rect x="10" y="23" width="16" height="32" rx="7"/>
+    <rect x="11" y="57" width="6" height="26" rx="3"/>
+    <rect x="19" y="57" width="6" height="26" rx="3"/>
+  </g>
+
+  <!-- 2. Fall impact ripple & silhouette (center, amber/red) -->
+  <g transform="translate(192,70)">
+    <circle cx="48" cy="34" r="36" fill="#f59e0b" fill-opacity="0.08" stroke="#f59e0b" stroke-opacity="0.35" stroke-width="1.5"/>
+    <circle cx="48" cy="34" r="24" fill="#ef4444" fill-opacity="0.14" stroke="#ef4444" stroke-opacity="0.5" stroke-width="1.5"/>
+    <g transform="rotate(68 48 34)" fill="#f59e0b" filter="url(#glow)">
+      <circle cx="48" cy="12" r="7.5"/>
+      <rect x="40" y="22" width="16" height="36" rx="7"/>
+    </g>
+    <path d="M48 4 V15 M43 11 L48 16 L53 11" stroke="#fbbf24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+
+  <!-- 3. Bed care figure beside bed (right, emerald/sky) -->
+  <g transform="translate(336,42)">
+    <rect x="40" y="42" width="64" height="36" rx="6" fill="#38bdf8" fill-opacity="0.18" stroke="#38bdf8" stroke-opacity="0.6" stroke-width="1.5"/>
+    <rect x="52" y="48" width="40" height="14" rx="7" fill="#22c55e" fill-opacity="0.7"/>
+    <g transform="translate(8,6)" fill="#38bdf8" opacity="0.9">
+      <circle cx="24" cy="12" r="7.5"/>
+      <path d="M16 24 C24 22 32 28 34 38 L24 44 L14 34 Z"/>
+      <rect x="12" y="42" width="7" height="28" rx="3.5"/>
+    </g>
+  </g>
+
+  <!-- Bottom Glowing Timeline Track -->
+  <g transform="translate(36,154)">
+    <rect width="408" height="18" rx="9" fill="#0b101b" stroke="#283652" stroke-width="1"/>
+    <rect x="6" y="4" width="108" height="10" rx="5" fill="#38bdf8" fill-opacity="0.8"/>
+    <rect x="120" y="4" width="64" height="10" rx="5" fill="#a855f7" fill-opacity="0.8"/>
+    <rect x="190" y="4" width="102" height="10" rx="5" fill="#ef4444" fill-opacity="0.85"/>
+    <rect x="298" y="4" width="104" height="10" rx="5" fill="#22c55e" fill-opacity="0.8"/>
+    <!-- Event marker pulse -->
+    <rect x="202" y="-4" width="4" height="26" rx="2" fill="#f59e0b" filter="url(#glow)"/>
+    <circle cx="204" cy="-7" r="4" fill="#fbbf24"/>
+  </g>
+</svg>

@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 200" width="420" height="200" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f1727"/>
+      <stop offset="100%" stop-color="#162238"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="420" height="200" rx="12" fill="url(#bg)"/>
+
+  <!-- Source Card -->
+  <rect x="20" y="34" width="114" height="92" rx="9" fill="#18253c" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+  <text x="77" y="58" fill="#bae6fd" font-size="11.5" font-weight="600" text-anchor="middle">采集台 / 样例</text>
+  <rect x="36" y="70" width="82" height="18" rx="4" fill="#0b111e" stroke="#27354f"/>
+  <text x="77" y="83" fill="#9aa8be" font-size="9.5" text-anchor="middle">刚录好的会话</text>
+  <rect x="36" y="94" width="82" height="18" rx="4" fill="#0b111e" stroke="#27354f"/>
+  <text x="77" y="107" fill="#9aa8be" font-size="9.5" text-anchor="middle">本机教学样例</text>
+
+  <!-- Arrow 1 -->
+  <path d="M140,80 L166,80" stroke="#38bdf8" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="164,74 174,80 164,86" fill="#38bdf8"/>
+
+  <!-- Center Action Card -->
+  <rect x="178" y="34" width="100" height="92" rx="9" fill="rgba(37,99,235,0.18)" stroke="#3b82f6" stroke-width="1.8"/>
+  <circle cx="228" cy="64" r="14" fill="#2563eb"/>
+  <path d="M222,64 L228,70 L236,58" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="228" y="96" fill="#f8fafc" font-size="11.5" font-weight="700" text-anchor="middle">一键导入</text>
+  <text x="228" y="112" fill="#93c5fd" font-size="9.5" text-anchor="middle">无需手动找文件夹</text>
+
+  <!-- Arrow 2 -->
+  <path d="M284,80 L310,80" stroke="#22c55e" stroke-width="2" stroke-linecap="round"/>
+  <polygon points="308,74 318,80 308,86" fill="#22c55e"/>
+
+  <!-- Destination Card -->
+  <rect x="322" y="34" width="78" height="92" rx="9" fill="#18253c" stroke="#22c55e" stroke-opacity="0.7" stroke-width="1.5"/>
+  <rect x="334" y="50" width="54" height="36" rx="5" fill="#1f3454" stroke="#38bdf8" stroke-dasharray="3 2"/>
+  <ellipse cx="361" cy="68" rx="14" ry="7" fill="#f59e0b"/>
+  <text x="361" y="106" fill="#86efac" font-size="11" font-weight="600" text-anchor="middle">预览与框床</text>
+
+  <!-- Holdout Shield Bottom Banner -->
+  <rect x="28" y="148" width="364" height="30" rx="8" fill="rgba(34,197,94,0.12)" stroke="rgba(34,197,94,0.45)"/>
+  <text x="210" y="167" fill="#bbf7d0" font-size="11" font-weight="600" text-anchor="middle">🛡 考试集 holdout_eval 已自动隐藏隔离，列表中显示的均可放心导入</text>
+</svg>

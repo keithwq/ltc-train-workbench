@@ -22,10 +22,10 @@ from ml_train.paths import (
 MISSION_TEMPLATES: dict[str, dict[str, Any]] = {
     "fixed_full_finetune": {
         "id": "fixed_full_finetune",
-        "title": "固定款全流程微调（推荐）",
-        "badge": "全流程",
+        "title": "全面微调升级（推荐）",
+        "badge": "完整跟练",
         "duration_hint": "约 15~30 分钟",
-        "description": "从床区标定、场景分割与头肩标注、动作时序标注，到训练双模型并通过 6 门禁对比发布。",
+        "description": "教练带你从头走到尾：框定床位 → 涂抹人床 → 标记动作 → 一键训练 → 考试上线，适合新房间或首次优化。",
         "steps": [
             "select_and_roi",
             "extract_keyframes",
@@ -37,10 +37,10 @@ MISSION_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "scene_separation_fix": {
         "id": "scene_separation_fix",
-        "title": "人床分离与余温纠错专项",
-        "badge": "场景专修",
+        "title": "只修“人床分不清 / 余温误报”",
+        "badge": "画面纠错",
         "duration_hint": "约 10 分钟",
-        "description": "针对人床混叠、余温误检或双人头肩粘连，仅标定场景关键帧并微调 ThermalSceneNet。",
+        "description": "适合盖被子漏检、离开后余温被当成人、或两人靠太近粘在一起，只改画面并轻量训练。",
         "steps": [
             "select_and_roi",
             "extract_keyframes",
@@ -51,10 +51,10 @@ MISSION_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "fall_action_tuning": {
         "id": "fall_action_tuning",
-        "title": "跌倒与护理动作专项",
-        "badge": "动作专修",
+        "title": "只修“跌倒漏报 / 护理误报”",
+        "badge": "动作加强",
         "duration_hint": "约 10 分钟",
-        "description": "在场景感知已稳定前提下，补标姿态区间与 E/F 组跌倒/护理事件点并重训 ThermalActionNet。",
+        "description": "人床已经分得很准，专门补充坐/卧/倒地与床边照护标记，强化跌倒识别。",
         "steps": [
             "select_and_roi",
             "annotate_action",
@@ -64,10 +64,10 @@ MISSION_TEMPLATES: dict[str, dict[str, Any]] = {
     },
     "baseline_audit_only": {
         "id": "baseline_audit_only",
-        "title": "基线摸底与 6 门禁体检",
-        "badge": "只读评测",
+        "title": "先摸个底（只做体检，不改模型）",
+        "badge": "安全体检",
         "duration_hint": "约 2~5 分钟",
-        "description": "不改模型权重，仅核查数据体检与现有模型在全留出集上的 6 门禁基线表现。",
+        "description": "完全不动线上模型，只看当前模型在锁定考试集上的真实表现与对比图。",
         "steps": [
             "baseline_dataset_check",
             "eval_baseline",
@@ -196,13 +196,13 @@ def evaluate_mission(
             roi_done = bool(scope_ds) and configured_cnt >= len(scope_ds)
             status = "skipped" if is_skip else ("done" if roi_done else "in_progress" if configured_cnt > 0 else "pending")
             meta = {
-                "title": "标定数据集床区与机位 (BedROI)" if step_id == "select_and_roi" else "数据集健康体检与床区核对",
-                "why": "训练与推理前必须让每批训练录像绑定正确的 top_down/side_angled 视角和床区像素框。",
-                "how": "进入「1. 数据集与床区」，逐批预览热像、划定床区矩形/多边形并点「保存数据集配置」（也可点体检扫 CRC/底噪）。",
+                "title": "摆机位、录素材并框出床的位置" if step_id == "select_and_roi" else "核对录像健康与床位",
+                "why": "先按标准确认设备摆放位置（或记录偏差）、按 5 场剧本录好素材，再框出床位，后续训练才会准。",
+                "how": "进入「1. 摆机与录框」，依次确认摆机位置、完成 5 场素材录制并保存床位。",
                 "status": status,
-                "metric_text": f"已保存配置 {configured_cnt}/{len(scope_ds)} 批",
+                "metric_text": f"已保存床位 {configured_cnt} / {len(scope_ds)} 批",
                 "target_tab": "datasets",
-                "cta_label": "去 Tab 1 标定床区",
+                "cta_label": "去第 1 步摆机与录框",
                 "can_skip": False,
                 "recommended_dataset": next((d for d in scope_ds if d not in persisted_cfgs), first_ds),
             }
@@ -211,13 +211,13 @@ def evaluate_mission(
             running = active_job_type == "extract_prelabels"
             status = "skipped" if is_skip else ("in_progress" if running else ("done" if ext_done else "pending"))
             meta = {
-                "title": "抽取 6 通道关键帧样本",
-                "why": "生成含 6 通道时序状态特征 features.npz 的关键帧供人工快速改错，避免离线 PNG 丢失温差/余温上下文。",
-                "how": "在「1. 数据集与床区」右下角设置帧数后点「抽取 6ch 关键帧去标注」（或在 Tab 4 启动批量抽帧）。",
+                "title": "自动挑出关键画面",
+                "why": "系统自动挑选最有代表性的画面，你只需要改极少数几张，不用一帧帧看。",
+                "how": "在「1. 框定床位」左下角点击「自动挑关键画面，去涂抹」即可。",
                 "status": status,
-                "metric_text": f"已抽取 {extracted_cnt} 帧（含 features.npz {npz_cnt} 帧）",
+                "metric_text": f"已挑出 {extracted_cnt} 张待看画面",
                 "target_tab": "datasets",
-                "cta_label": "去 Tab 1 抽取关键帧",
+                "cta_label": "去挑关键画面",
                 "can_skip": True,
                 "recommended_dataset": first_ds,
             }
@@ -225,13 +225,13 @@ def evaluate_mission(
             sc_done = verified_cnt >= scene_target
             status = "skipped" if is_skip else ("done" if sc_done else ("in_progress" if verified_cnt > 0 else "pending"))
             meta = {
-                "title": "修正场景分割掩码与双人头肩点",
-                "why": "教模型严格区分 1=床(蓝) / 2=人(橙) 并学会双人中心/头部位置，根治盖被漏检、余温误报与贴身合并。",
-                "how": "在「2. 场景分割与双人头肩」用画笔/多边形修正人床掩码，用 [4-7] 点选 P1/P2 中心与头部，按 Ctrl+S 核验保存。",
+                "title": "涂抹修正“床”和“人”",
+                "why": "用画笔把床涂蓝、把人涂橙，就能直接教会模型不再把被子或余温认错。",
+                "how": "在「2. 涂抹人床」选好颜色轻轻涂改，确认无误点右上角「保存并标记完成」。",
                 "status": status,
-                "metric_text": f"已核验 {verified_cnt}/{scene_target} 帧",
+                "metric_text": f"已核验 {verified_cnt} / {scene_target} 张",
                 "target_tab": "scene",
-                "cta_label": "去 Tab 2 标注场景帧",
+                "cta_label": "去涂抹人床",
                 "can_skip": True,
                 "recommended_dataset": first_ds,
             }
@@ -239,13 +239,13 @@ def evaluate_mission(
             act_done = len(annotated_action_ds) >= (1 if scope_ds else 1)
             status = "skipped" if is_skip else ("done" if act_done else "pending")
             meta = {
-                "title": "标定动作姿态区间与跌倒/护理事件点",
-                "why": "从真实 .bin 序列提取 (16, 18) 轨迹特征窗并 3× 混入动作训练，提升慢速跌倒召回与双人床边护理抗误报。",
-                "how": "在「3. 动作时序与边角 SOP」选择训练集，标定起止姿态区间（坐/卧床/倒地）与 fall_impact/bed_care 事件点后保存 JSON。",
+                "title": "标记姿势与摔倒/护理时刻",
+                "why": "标出站、坐、躺、倒地的起止时间，帮模型区分真摔倒与护工弯腰照护。",
+                "how": "在「3. 标记动作」拖动进度条，添加姿势区间或事件标记，最后点「保存本段录像的动作标注」。",
                 "status": status,
-                "metric_text": f"已标注 {len(annotated_action_ds)}/{len(scope_ds)} 个训练集",
+                "metric_text": f"已标完 {len(annotated_action_ds)} / {len(scope_ds)} 批录像",
                 "target_tab": "action",
-                "cta_label": "去 Tab 3 标定动作时序",
+                "cta_label": "去标记动作",
                 "can_skip": True,
                 "recommended_dataset": next((d for d in scope_ds if d not in annotated_action_ds), first_ds),
             }
@@ -256,20 +256,23 @@ def evaluate_mission(
             running = active_job_type in ("train_scene", "train_action")
             status = "skipped" if is_skip else ("in_progress" if running else ("done" if done else "pending"))
             if step_id == "train_scene_only":
-                cta = "去 Tab 4 训练 SceneNet"
-                how = "在「4. 训练控制台」勾选加载人工场景标注并启动「训练 SceneNet」，导出至 candidate_models/。"
+                cta = "去训练识人识床"
+                how = "在「4. 一键训练」点击第 1 步「开始训练（识人识床）」，默认参数已调好，无需修改。"
+                title = "训练“识人识床”新模型"
             elif step_id == "train_action_only":
-                cta = "去 Tab 4 训练 ActionNet"
-                how = "在「4. 训练控制台」勾选混合真实动作标注并启动「训练 ActionNet」，导出至 candidate_models/。"
+                cta = "去训练动作跌倒"
+                how = "在「4. 一键训练」点击第 2 步「开始训练（动作跌倒）」，默认参数已调好，无需修改。"
+                title = "训练“动作与跌倒”新模型"
             else:
-                cta = "去 Tab 4 训练双模型"
-                how = "在「4. 训练控制台」先运行「训练 SceneNet」，完成后再运行「训练 ActionNet」（导出到候选区，不影响线上）。"
+                cta = "去一键训练"
+                how = "在「4. 一键训练」按顺序点击训练按钮，默认参数已调好，无需修改。"
+                title = "开始训练新模型"
             meta = {
-                "title": "训练候选 ONNX 模型" if step_id == "train_models" else ("训练 SceneNet 候选权重" if step_id == "train_scene_only" else "训练 ActionNet 候选权重"),
-                "why": "产出包含本轮人工修正真值、且体积与单文件规范受检的新版候选 .onnx 权重。",
+                "title": title,
+                "why": "新模型只生成在本地测试区，绝不会覆盖线上正在运行的设备，放心点。",
                 "how": how,
                 "status": status,
-                "metric_text": f"Scene={'OK' if cand_scene_ok else '未训练'} · Action={'OK' if cand_action_ok else '未训练'}",
+                "metric_text": f"识人识床：{'已就绪' if cand_scene_ok else '待训练'} · 动作跌倒：{'已就绪' if cand_action_ok else '待训练'}",
                 "target_tab": "train",
                 "cta_label": cta,
                 "can_skip": False,
@@ -284,13 +287,13 @@ def evaluate_mission(
                 done = eval_rep is not None
                 status = "skipped" if is_skip else ("in_progress" if running else ("done" if done else "pending"))
                 meta = {
-                    "title": "运行 6 门禁 A/B 摸底评测",
-                    "why": "不改模型，直接查看当前权重在所有留出测试集与 11 项压测中的 6 门禁体检与 4 列视觉对比。",
-                    "how": f"在 Tab 4 填入实验 ID「{exp_id}」启动「A/B 全量评测」，完成后切到 Tab 5 查看结果。",
+                    "title": "发起基线考试体检",
+                    "why": "完全不改现有模型，只用自动锁定的考试录像做一次公平摸底体检，并生成效果对比图。",
+                    "how": "在「4. 一键训练」点「开始全面考试评测」，跑完后去「5. 考试与上线」看对比图。",
                     "status": status,
-                    "metric_text": f"实验 {exp_id}: {'已出报告' if done else '未评测'}",
+                    "metric_text": f"考试编号 {exp_id}: {'已出成绩单' if done else '尚未体检'}",
                     "target_tab": "eval" if done else "train",
-                    "cta_label": "查看 Tab 5 报告" if done else "去 Tab 4 跑摸底评测",
+                    "cta_label": "去查看成绩单" if done else "去发起摸底体检",
                     "can_skip": False,
                     "exp_id": exp_id,
                 }
@@ -298,18 +301,19 @@ def evaluate_mission(
                 done = published_ok and auto_ok and human_ok
                 in_prog = running or (eval_rep is not None and not done)
                 status = "skipped" if is_skip else ("done" if done else ("in_progress" if in_prog else "pending"))
+                auto_label = "通过" if auto_ok else ("未通过" if eval_rep else "待运行")
                 meta = {
-                    "title": "6 门禁 A/B 评测、人工抽检与发布",
-                    "why": "在严格零样本留出集上对比 Heuristic 与候选 ML 表现，确认无泄漏与人床反转后再覆盖线上权重。",
+                    "title": "全面考试验收与正式上线",
+                    "why": "用系统自动锁定的考试录像做公平对比，5 项自动体检全绿且你肉眼看图无误后才会解锁上线。",
                     "how": (
-                        f"在 Tab 4 用实验 ID「{exp_id}」跑完「A/B 全量评测」→ 切到 Tab 5 检查 5 项自动门禁全绿并勾选「Gate 6 人工签字」→ 点击发布。"
+                        "先在「4. 一键训练」点「开始全面考试评测」，跑完去「5. 考试与上线」看对比图并勾选确认发布。"
                     ),
                     "status": status,
                     "metric_text": (
-                        f"AutoGates={'PASS' if auto_ok else ('FAIL' if eval_rep else '未跑')} · 人工签字={'已签' if human_ok else '待签'} · 发布={'已发布' if published_ok else '未发布'}"
+                        f"自动体检：{auto_label} · 肉眼复核：{'已确认' if human_ok else '待确认'} · 上线：{'已发布' if published_ok else '未发布'}"
                     ),
                     "target_tab": "eval" if eval_rep is not None else "train",
-                    "cta_label": "去 Tab 5 核验发布" if eval_rep is not None else "去 Tab 4 启动评测",
+                    "cta_label": "去查看考试并上线" if eval_rep is not None else "去发起全面考试",
                     "can_skip": False,
                     "exp_id": exp_id,
                 }

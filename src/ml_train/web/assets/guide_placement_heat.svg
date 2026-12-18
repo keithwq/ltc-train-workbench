@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f1727"/>
+      <stop offset="100%" stop-color="#162238"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="420" height="250" rx="12" fill="url(#bg)"/>
+  <text x="210" y="24" fill="#fde68a" font-size="11.5" font-weight="600" text-anchor="middle">开录前先检查：移开强热源并拉开镜头前遮挡物</text>
+
+  <!-- Room outline + Bed -->
+  <line x1="28" y1="196" x2="392" y2="196" stroke="#334563" stroke-width="2"/>
+  <rect x="122" y="156" width="180" height="40" rx="6" fill="#18253c" stroke="#38bdf8" stroke-width="1.6"/>
+  <rect x="262" y="144" width="32" height="12" rx="4" fill="#334563"/>
+
+  <!-- Electric blanket / radiator hazard on floor/bedside -->
+  <g transform="translate(34,126)">
+    <rect width="68" height="68" rx="8" fill="#1a1215" stroke="#ef4444" stroke-opacity="0.7" stroke-width="1.5"/>
+    <rect x="14" y="24" width="40" height="32" rx="4" fill="#ef4444" fill-opacity="0.28" stroke="#ef4444"/>
+    <path d="M24,18 Q28,10 24,4 M34,18 Q38,10 34,4 M44,18 Q48,10 44,4" fill="none" stroke="#f59e0b" stroke-width="1.6"/>
+    <circle cx="56" cy="12" r="8" fill="#ef4444"/>
+    <path d="M52,8 L60,16 M60,8 L52,16" stroke="#fff" stroke-width="1.8"/>
+    <text x="34" y="64" fill="#fecaca" font-size="9.5" font-weight="600" text-anchor="middle">关掉暖气/电热毯</text>
+  </g>
+
+  <!-- Bedside lamp hazard -->
+  <g transform="translate(318,126)">
+    <rect width="74" height="68" rx="8" fill="#1a1215" stroke="#ef4444" stroke-opacity="0.7" stroke-width="1.5"/>
+    <polygon points="24,38 50,38 43,20 31,20" fill="#f59e0b" fill-opacity="0.8"/>
+    <line x1="37" y1="38" x2="37" y2="54" stroke="#94a3b8" stroke-width="2.5"/>
+    <circle cx="62" cy="12" r="8" fill="#ef4444"/>
+    <path d="M58,8 L66,16 M66,8 L58,16" stroke="#fff" stroke-width="1.8"/>
+    <text x="37" y="64" fill="#fecaca" font-size="9.5" font-weight="600" text-anchor="middle">挪走高热台灯</text>
+  </g>
+
+  <!-- Device & Curtain check top-center -->
+  <rect x="192" y="42" width="36" height="16" rx="5" fill="#e2e8f0"/>
+  <circle cx="210" cy="57" r="4" fill="#38bdf8"/>
+  <polygon points="210,58 104,156 314,156" fill="#22c55e" fill-opacity="0.14"/>
+  <line x1="210" y1="58" x2="104" y2="156" stroke="#22c55e" stroke-opacity="0.6" stroke-dasharray="4 3"/>
+  <line x1="210" y1="58" x2="314" y2="156" stroke="#22c55e" stroke-opacity="0.6" stroke-dasharray="4 3"/>
+
+  <!-- Curtain pulled away icon top-left -->
+  <rect x="64" y="42" width="96" height="36" rx="6" fill="#0b111e" stroke="#22c55e" stroke-opacity="0.6"/>
+  <text x="112" y="58" fill="#bbf7d0" font-size="10" font-weight="600" text-anchor="middle">✓ 拉开窗帘不挡镜头</text>
+  <text x="112" y="72" fill="#9aa8be" font-size="9" text-anchor="middle">（玻璃/塑料也会挡红外）</text>
+
+  <!-- Bottom Action Pill -->
+  <rect x="34" y="212" width="352" height="24" rx="12" fill="rgba(245,158,11,0.14)" stroke="rgba(245,158,11,0.55)"/>
+  <text x="210" y="228" fill="#fde68a" font-size="10.5" font-weight="600" text-anchor="middle">如固定热源移不走，第 1 场务必多拍 15 秒空床冷却，第 2 步涂蓝即可</text>
+</svg>

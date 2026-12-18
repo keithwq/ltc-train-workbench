@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 200" width="480" height="200">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11192a"/>
+      <stop offset="100%" stop-color="#172236"/>
+    </linearGradient>
+    <radialGradient id="glowBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="heatBody" cx="50%" cy="45%" r="50%">
+      <stop offset="0%" stop-color="#fbbf24" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.75"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="softGlow" x="-25%" y="-25%" width="150%" height="150%">
+      <feGaussianBlur stdDeviation="4" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="480" height="200" rx="12" fill="url(#bg)"/>
+  <circle cx="155" cy="100" r="85" fill="url(#glowBlue)"/>
+  <circle cx="385" cy="100" r="70" fill="url(#glowBlue)"/>
+
+  <!-- Node 1: Top-down Bed Frame -->
+  <g transform="translate(24,52)">
+    <rect width="84" height="96" rx="10" fill="#182338" stroke="#2d4060" stroke-width="1.5"/>
+    <rect x="14" y="14" width="56" height="68" rx="6" fill="#0f1726" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3"/>
+    <rect x="22" y="19" width="40" height="12" rx="3" fill="#23344f"/>
+    <ellipse cx="42" cy="54" rx="13" ry="18" fill="url(#heatBody)" opacity="0.85"/>
+  </g>
+
+  <!-- Arrow 1 -->
+  <path d="M114 100 H130 M125 95 L131 100 L125 105" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.8"/>
+
+  <!-- Node 2: Blue Bed & Amber Person Segmentation -->
+  <g transform="translate(138,52)">
+    <rect width="84" height="96" rx="10" fill="#182338" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="14" y="14" width="56" height="68" rx="6" fill="#38bdf8" fill-opacity="0.22" stroke="#38bdf8" stroke-width="1.5"/>
+    <rect x="30" y="34" width="24" height="34" rx="11" fill="#f59e0b" fill-opacity="0.85"/>
+    <circle cx="42" cy="27" r="7" fill="#f59e0b" fill-opacity="0.95"/>
+    <circle cx="42" cy="50" r="5" fill="none" stroke="#22c55e" stroke-width="2" filter="url(#softGlow)"/>
+    <rect x="39" y="24" width="6" height="6" rx="1.5" fill="#22c55e"/>
+  </g>
+
+  <!-- Arrow 2 -->
+  <path d="M228 100 H244 M239 95 L245 100 L239 105" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.8"/>
+
+  <!-- Node 3: Glowing Neural Diamond -->
+  <g transform="translate(252,52)">
+    <rect width="84" height="96" rx="10" fill="#182338" stroke="#2d4060" stroke-width="1.5"/>
+    <polygon points="42,18 68,48 42,78 16,48" fill="#38bdf8" fill-opacity="0.12" stroke="#38bdf8" stroke-width="1.5" filter="url(#softGlow)"/>
+    <line x1="26" y1="48" x2="58" y2="48" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.5"/>
+    <line x1="42" y1="28" x2="42" y2="68" stroke="#38bdf8" stroke-opacity="0.5" stroke-width="1.5"/>
+    <circle cx="42" cy="28" r="4" fill="#38bdf8"/>
+    <circle cx="26" cy="48" r="4" fill="#f59e0b"/>
+    <circle cx="58" cy="48" r="4" fill="#38bdf8"/>
+    <circle cx="42" cy="48" r="5" fill="#e0f2fe"/>
+    <circle cx="42" cy="68" r="4" fill="#22c55e"/>
+  </g>
+
+  <!-- Arrow 3 -->
+  <path d="M342 100 H358 M353 95 L359 100 L353 105" stroke="#22c55e" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none" opacity="0.9"/>
+
+  <!-- Node 4: Emerald Shield Badge -->
+  <g transform="translate(366,52)">
+    <rect width="88" height="96" rx="10" fill="#162825" stroke="#22c55e" stroke-opacity="0.55" stroke-width="1.5"/>
+    <path d="M44 18 L66 27 V48 C66 63 56 74 44 79 C32 74 22 63 22 48 V27 Z" fill="#22c55e" fill-opacity="0.18" stroke="#22c55e" stroke-width="2" filter="url(#softGlow)"/>
+    <path d="M34 48 L41 55 L55 40" stroke="#86efac" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>

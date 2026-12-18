@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 200" width="480" height="200">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#11192a"/>
+      <stop offset="100%" stop-color="#172236"/>
+    </linearGradient>
+    <radialGradient id="rawPerson" cx="50%" cy="45%" r="50%">
+      <stop offset="0%" stop-color="#fef3c7" stop-opacity="0.98"/>
+      <stop offset="55%" stop-color="#f59e0b" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#f59e0b" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="rawResidual" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fb923c" stop-opacity="0.45"/>
+      <stop offset="70%" stop-color="#94a3b8" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#94a3b8" stop-opacity="0"/>
+    </radialGradient>
+    <filter id="ptGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.5" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect width="480" height="200" rx="12" fill="url(#bg)"/>
+
+  <!-- Left Frame: Raw Grayscale/Warm Thermal View -->
+  <g transform="translate(22,20)">
+    <rect width="194" height="160" rx="10" fill="#0b101b" stroke="#2a3750" stroke-width="1.5"/>
+    <rect x="34" y="18" width="126" height="124" rx="8" fill="#1b2434" stroke="#334155" stroke-width="1.2"/>
+    <!-- Bright person on left side of bed -->
+    <ellipse cx="74" cy="82" rx="22" ry="42" fill="url(#rawPerson)"/>
+    <!-- Fainter warm residual heat patch on right side of bed -->
+    <ellipse cx="122" cy="88" rx="24" ry="26" fill="url(#rawResidual)"/>
+  </g>
+
+  <!-- Center Arrow -->
+  <circle cx="240" cy="100" r="15" fill="#182338" stroke="#38bdf8" stroke-width="1.5"/>
+  <path d="M234 100 H246 M242 95 L247 100 L242 105" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+
+  <!-- Right Frame: Properly Annotated Example -->
+  <g transform="translate(264,20)">
+    <rect width="194" height="160" rx="10" fill="#0b101b" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.5"/>
+    <!-- Whole bed covered in translucent sky-blue (including residual heat area!) -->
+    <rect x="34" y="18" width="126" height="124" rx="8" fill="#38bdf8" fill-opacity="0.28" stroke="#38bdf8" stroke-width="2"/>
+    <rect x="44" y="25" width="106" height="18" rx="4" fill="#38bdf8" fill-opacity="0.16"/>
+    <!-- Faint dashed hint showing residual warm spot stayed blue -->
+    <ellipse cx="122" cy="88" rx="18" ry="20" fill="#38bdf8" fill-opacity="0.16" stroke="#7dd3fc" stroke-opacity="0.45" stroke-dasharray="3 3"/>
+    <!-- Only person in crisp amber-orange -->
+    <circle cx="74" cy="52" r="11" fill="#f59e0b" fill-opacity="0.95"/>
+    <rect x="59" y="65" width="30" height="50" rx="14" fill="#f59e0b" fill-opacity="0.9"/>
+    <!-- Center & Head Keypoints in Emerald Green -->
+    <line x1="74" y1="52" x2="74" y2="90" stroke="#22c55e" stroke-width="2.2" filter="url(#ptGlow)"/>
+    <circle cx="74" cy="90" r="6.5" fill="#0b101b" stroke="#22c55e" stroke-width="2.2" filter="url(#ptGlow)"/>
+    <rect x="70" y="48" width="8" height="8" rx="1.5" fill="#22c55e" filter="url(#ptGlow)"/>
+  </g>
+</svg>

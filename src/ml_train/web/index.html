@@ -3,464 +3,981 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>MI1602 训练与标注工作台 (:8769)</title>
-  <link rel="stylesheet" href="static/styles.css?v=20261218b" />
+  <title>MI1602 智能模型教练工作台 (:8769)</title>
+  <link rel="stylesheet" href="static/styles.css?v=20261218n" />
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
-      <div class="brand-dot"></div>
+      <div class="brand-dot" aria-hidden="true"></div>
       <div>
-        <h1>MI1602 轻量模型训练与标注工作台</h1>
-        <p class="subtitle">仅本地回环访问 127.0.0.1:8769 · 严格隔离 holdout_eval 留出测试集</p>
+        <h1>MI1602 智能模型教练工作台</h1>
+        <p class="subtitle">
+          本地安全运行 · 考试集
+          <button type="button" class="term-chip" data-term="holdout_eval">holdout_eval<i>?</i></button>
+          自动隔离锁定，绝不外泄
+        </p>
       </div>
     </div>
     <div class="status-pills" id="overview-pills">
-      <span class="pill" id="pill-datasets">数据集加载中...</span>
-      <span class="pill" id="pill-scene">场景标注: -</span>
-      <span class="pill" id="pill-action">动作标注: -</span>
-      <span class="pill" id="pill-job">空闲</span>
+      <span class="pill pill-running hidden" id="pill-job">正在执行...</span>
     </div>
   </header>
 
-  <nav class="tabbar" role="tablist">
-    <button class="tab-btn active" data-tab="mission">0. 任务向导 (从这里开始)</button>
-    <button class="tab-btn" data-tab="datasets">1. 数据集与床区 (BedROI)</button>
-    <button class="tab-btn" data-tab="scene">2. 场景分割与双人头肩</button>
-    <button class="tab-btn" data-tab="action">3. 动作时序与边角 SOP</button>
-    <button class="tab-btn" data-tab="train">4. 训练控制台</button>
-    <button class="tab-btn" data-tab="eval">5. A/B 评测与门禁发布</button>
+  <nav class="tabbar" role="tablist" aria-label="工作台步骤导航">
+    <button class="tab-btn active" data-tab="mission" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2.5 7.5L8 2.5l5.5 5v5.5a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1V7.5z"/></svg>
+      <span>首页 · 教练向导</span>
+    </button>
+    <button class="tab-btn" data-tab="datasets" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="3.5" width="11" height="9" rx="1.5"/><path d="M5 7h6v3H5z"/></svg>
+      <span>1. 摆机与录框</span>
+      <span class="tab-dot" id="tab-dot-datasets" aria-hidden="true"></span>
+    </button>
+    <button class="tab-btn" data-tab="scene" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M11.5 2.5l2 2L6 12H4v-2l7.5-7.5z"/></svg>
+      <span>2. 涂抹人床</span>
+      <span class="tab-dot" id="tab-dot-scene" aria-hidden="true"></span>
+    </button>
+    <button class="tab-btn" data-tab="action" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="4" r="1.5"/><path d="M5 8.5l3-1.5 3 1.5M8 7v4l-2 2.5M8 11l2 2.5"/></svg>
+      <span>3. 标记动作</span>
+      <span class="tab-dot" id="tab-dot-action" aria-hidden="true"></span>
+    </button>
+    <button class="tab-btn" data-tab="train" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2l5 3v6l-5 3-5-3V5l5-3z"/><circle cx="8" cy="8" r="1.8"/></svg>
+      <span>4. 一键训练</span>
+      <span class="tab-dot" id="tab-dot-train" aria-hidden="true"></span>
+    </button>
+    <button class="tab-btn" data-tab="eval" role="tab">
+      <svg class="tab-ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M8 2l4.5 1.8v3.7c0 3-1.9 5.3-4.5 6.3C5.4 12.8 3.5 10.5 3.5 7.5V3.8L8 2z"/><path d="M6 8l1.4 1.4L10.3 6.5"/></svg>
+      <span>5. 考试与上线</span>
+      <span class="tab-dot" id="tab-dot-eval" aria-hidden="true"></span>
+    </button>
   </nav>
 
+  <!-- Kept hidden-compact for backward flow; per-tab handoff strips deliver contextual receipts -->
   <div id="mission-guide-bar" class="guide-bar hidden">
     <div class="guide-bar-text">
-      <div class="guide-bar-title" id="guide-bar-title">当前训练任务</div>
-      <div class="guide-bar-sub" id="guide-bar-sub">-</div>
+      <span class="guide-bar-title" id="guide-bar-title">当前计划</span>
+      <span class="guide-bar-sub" id="guide-bar-sub">-</span>
     </div>
     <div class="btn-row">
-      <button class="btn btn-sm" id="btn-guide-refresh">刷新进度</button>
-      <button class="btn btn-sm" id="btn-guide-home">返回任务向导</button>
-      <button class="btn btn-sm btn-primary" id="btn-guide-next">前往当前建议步 -></button>
+      <button class="btn btn-sm" id="btn-guide-refresh">刷新</button>
+      <button class="btn btn-sm" id="btn-guide-home">回到向导</button>
+      <button class="btn btn-sm btn-primary" id="btn-guide-next">去当前建议步 →</button>
     </div>
   </div>
 
-  <div id="toast-bar" class="toast hidden"></div>
+  <div id="toast-bar" class="toast hidden" role="status" aria-live="polite"></div>
 
   <main class="workspace">
-    <!-- TAB 0: MISSION WIZARD -->
+    <!-- TAB 0: COACH WIZARD -->
     <section id="tab-mission" class="tab-panel active">
-      <div class="two-col">
-        <aside class="card sidebar-card">
+      <div id="mission-shell" class="two-col two-col-mission centered-mode">
+        <aside id="mission-sidebar" class="card sidebar-card hidden">
           <div class="card-head">
-            <h2>我的训练任务</h2>
-            <button class="btn btn-sm btn-primary" id="btn-open-new-mission">+ 新建任务</button>
+            <h2>我的训练计划</h2>
+            <button class="btn btn-sm" id="btn-open-new-mission">+ 新建计划</button>
           </div>
           <div id="mission-list" class="list-scroll tall"></div>
-          <div class="divider"></div>
-          <div class="muted">
-            操作逻辑：先选择或新建一个“训练任务”，工作台会自动按模板拆解步骤、跟踪每步完成量，并在各页签顶部始终提示你下一步做什么。
+          <div class="coach-safe-note">
+            安心承诺：每次训练只生成本地测试版，只有通过 6 项体检且你点头确认后才会覆盖线上设备。
           </div>
         </aside>
 
         <div class="stage-card">
-          <div id="mission-wizard-card" class="card hidden">
+          <div id="mission-wizard-card" class="card wizard-hero-card hidden">
             <div class="card-head">
-              <h2>新建训练任务（选场景模板 -> 选训练集 -> 自动生成指导步骤）</h2>
-              <button class="btn btn-sm hidden" id="btn-cancel-new-mission">返回当前任务</button>
+              <div>
+                <h2>跟着教练，从摆好设备到模型上线</h2>
+                <p class="muted">先确认设备摆在哪里、告诉你录什么，再涂图、训练与考试上线。所有专业名词旁的 <span class="hint-q">?</span> 可随时点开看图解。</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm hidden" id="btn-toggle-history">历史计划 (<span id="mission-count-badge">0</span>)</button>
+                <button class="btn btn-sm hidden" id="btn-cancel-new-mission">返回当前计划</button>
+              </div>
             </div>
-            <h3>第 1 步：选择训练模板</h3>
-            <div id="mission-template-grid" class="template-grid"></div>
-            <div class="form-row">
-              <label class="grow">任务名称
-                <input type="text" id="ms-new-name" placeholder="例如：1218 固定款全流程微调（留空自动命名）" />
-              </label>
-              <label>目标核验场景帧数
-                <input type="number" id="ms-new-scene-target" value="10" min="1" max="100" class="input-xs" />
-              </label>
+
+            <div class="journey-rail" aria-label="5 步微调带练路线">
+              <div class="journey-step" data-journey-tab="datasets" role="button" tabindex="0">
+                <img class="journey-thumb" src="static/assets/place_head_wall.svg" alt="摆机与录框示意图" />
+                <div class="journey-title"><span class="journey-num">1</span>摆机与录框</div>
+                <div class="journey-desc">照图放床摆机 → 原地录 5 场 → 框床</div>
+                <div class="journey-foot"><button type="button" class="term-chip" data-term="bed_roi">BedROI<i>?</i></button></div>
+              </div>
+              <div class="journey-step" data-journey-tab="scene" role="button" tabindex="0">
+                <img class="journey-thumb" src="static/assets/guide_scene_example.svg" alt="涂抹人床示意图" />
+                <div class="journey-title"><span class="journey-num">2</span>涂抹人床</div>
+                <div class="journey-desc">蓝涂床、橙涂人、把余温分开</div>
+                <div class="journey-foot"><button type="button" class="term-chip" data-term="scene_net">ThermalSceneNet<i>?</i></button></div>
+              </div>
+              <div class="journey-step" data-journey-tab="action" role="button" tabindex="0">
+                <img class="journey-thumb" src="static/assets/card_action_tune.svg" alt="标记动作示意图" />
+                <div class="journey-title"><span class="journey-num">3</span>标记动作</div>
+                <div class="journey-desc">拖进度条标出坐卧与摔倒</div>
+                <div class="journey-foot"><button type="button" class="term-chip" data-term="action_net">ThermalActionNet<i>?</i></button></div>
+              </div>
+              <div class="journey-step" data-journey-tab="train" role="button" tabindex="0">
+                <img class="journey-thumb" src="static/assets/card_full_finetune.svg" alt="一键训练示意图" />
+                <div class="journey-title"><span class="journey-num">4</span>一键训练</div>
+                <div class="journey-desc">点一下自动学，不影响线上</div>
+                <div class="journey-foot"><button type="button" class="term-chip" data-term="onnx">ONNX<i>?</i></button></div>
+              </div>
+              <div class="journey-step" data-journey-tab="eval" role="button" tabindex="0">
+                <img class="journey-thumb" src="static/assets/card_baseline_audit.svg" alt="考试上线示意图" />
+                <div class="journey-title"><span class="journey-num">5</span>考试上线</div>
+                <div class="journey-desc">6 项体检过关再发布</div>
+                <div class="journey-foot"><button type="button" class="term-chip" data-term="gates_ab">6 门禁 A/B<i>?</i></button></div>
+              </div>
             </div>
-            <h3>第 2 步：选择本次参与训练的数据批次（仅列出 `train_batches`，`holdout_eval` 留出集自动隔离保护）</h3>
-            <div id="ms-new-datasets" class="ds-check-grid"></div>
-            <div class="btn-row mt">
-              <button class="btn btn-primary" id="btn-create-mission">创建并开始分步指导</button>
+
+            <div class="coach-start-box">
+              <div class="section-head-inline" style="margin-top:0">
+                <h3>
+                  准备出发：确认教学录像
+                  <button type="button" class="term-chip" data-term="holdout_eval">考试集 holdout_eval 已自动锁定<i>?</i></button>
+                </h3>
+                <span class="muted">系统自动帮你避开考试集，能看到的都能放心用于教学</span>
+              </div>
+              <div id="ms-new-datasets" class="ds-check-grid"></div>
+              <div class="wizard-actions hidden" id="wizard-actions-row">
+                <button class="btn btn-primary" id="btn-create-mission">开始教练带练：进入第 1 步 →</button>
+              </div>
             </div>
+
+            <details class="adv-drawer mt-sm">
+              <summary>不想走完整 5 步？展开选择专项微调、只做体检或自定义名称（选填）</summary>
+              <div class="adv-drawer-body">
+                <div id="mission-template-grid" class="template-grid compact"></div>
+                <div class="form-row">
+                  <label class="grow">计划名称
+                    <input type="text" id="ms-new-name" placeholder="例如：1218 主卧微调（留空自动命名）" />
+                  </label>
+                  <label>目标核验画面数
+                    <input type="number" id="ms-new-scene-target" value="10" min="1" max="100" class="input-xs" />
+                  </label>
+                </div>
+              </div>
+            </details>
           </div>
 
           <div id="mission-detail-card" class="card">
             <div class="card-head">
               <div>
-                <h2 id="ms-detail-title">尚未创建训练任务</h2>
-                <p class="muted" id="ms-detail-meta">点击左侧「+ 新建任务」，系统将手把手带您完成标定、标注、训练与 6 门禁发布。</p>
+                <h2 id="ms-detail-title">尚未创建训练计划</h2>
+                <p class="muted" id="ms-detail-meta">选择目标模板与录像后，教练将一步步带你完成微调与验收上线。</p>
               </div>
               <div class="btn-row">
-                <button class="btn btn-sm" id="btn-ms-refresh">刷新状态</button>
-                <button class="btn btn-sm btn-danger hidden" id="btn-ms-delete">删除任务</button>
+                <button class="btn btn-sm" id="btn-ms-refresh">刷新进度</button>
+                <button class="btn btn-sm btn-danger hidden" id="btn-ms-delete">删除计划</button>
               </div>
             </div>
             <div class="progress-track">
               <div class="progress-fill" id="ms-progress-fill" style="width: 0%"></div>
             </div>
             <div id="ms-spotlight" class="spotlight-card hidden">
-              <div>
+              <img id="ms-spot-img" class="spot-visual hidden" alt="" />
+              <div class="spotlight-main">
                 <div class="badge badge-ok" id="ms-spot-badge">当前建议下一步</div>
-                <h3 id="ms-spot-title" style="margin-top:6px">-</h3>
+                <h3 id="ms-spot-title">-</h3>
                 <div class="muted" id="ms-spot-why">-</div>
-                <div id="ms-spot-how" style="margin-top:4px">-</div>
-                <div class="mono muted" id="ms-spot-metric" style="margin-top:4px">-</div>
+                <div class="spot-how" id="ms-spot-how">-</div>
+                <div class="mono muted" id="ms-spot-metric">-</div>
               </div>
-              <button class="btn btn-accent" id="btn-spot-go">立即前往执行 -></button>
+              <button class="btn btn-primary" id="btn-spot-go">立即前往 →</button>
             </div>
-            <h3>全流程任务路线图</h3>
+            <h3>全流程进度清单</h3>
             <div id="mission-stepper" class="stepper-list"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 1: DATASETS & BED ROI -->
+    <!-- TAB 1: PLACEMENT -> IN-PAGE LIVE RECORDING -> LOCAL IMPORT -> BED ROI -->
     <section id="tab-datasets" class="tab-panel">
-      <div class="tab-guide-tip">本页操作口诀：选左侧训练批 -> 可选点「体检」扫坏帧 -> 框选或点选实际床区并点「保存数据集配置」 -> 填抽帧数点「抽取 6ch 关键帧去标注」。</div>
-      <div class="two-col">
-        <aside class="card sidebar-card">
-          <div class="card-head">
-            <h2>数据集目录</h2>
-            <button class="btn btn-sm" id="btn-refresh-datasets">刷新</button>
+      <!-- STAGE 1A: 580x362 HERO BLUEPRINT + IN-PLACE DEVIATION COACH -->
+      <div id="setup-stage-placement" class="card setup-card">
+        <div class="coach-card-nav">
+          <div class="mini-steps" role="tablist" aria-label="第1步准备小节">
+            <button type="button" class="mini-step-btn active" data-setup-stage="placement"><span class="mini-num">1</span>摆机与放床</button>
+            <button type="button" class="mini-step-btn" data-setup-stage="record"><span class="mini-num">2</span>原地录素材</button>
+            <button type="button" class="mini-step-btn" data-setup-stage="roi"><span class="mini-num">3</span>导入与框床</button>
           </div>
-          <div id="dataset-list" class="list-scroll"></div>
-          <div class="divider"></div>
-          <h3>配置参数 (<span id="cfg-ds-name">未选择</span>)</h3>
-          <div id="holdout-banner" class="alert-holdout hidden">
-            留出测试集 (holdout_eval) 只读隔离：禁止保存床区配置、禁止抽帧标注或加入训练。
-          </div>
-          <div class="form-grid">
-            <label>安装角度 (mount_mode)
-              <select id="cfg-mount-mode">
-                <option value="top_down">top_down (顶装俯视)</option>
-                <option value="side_angled">side_angled (侧装斜视)</option>
-              </select>
-            </label>
-            <label>硬件形态 (device_profile)
-              <select id="cfg-device-profile">
-                <option value="fixed_dual_modal">fixed_dual_modal (固定双模款)</option>
-                <option value="portable_ir_service">portable_ir_service (便携无床区款)</option>
-              </select>
-            </label>
-            <label class="inline-check">
-              <input type="checkbox" id="cfg-roi-enabled" checked />
-              启用 BedROI 床区先验 (Portable 款请关闭)
-            </label>
-            <label>床区像素坐标 (160x120)
-              <input type="text" id="cfg-roi-summary" readonly />
-            </label>
-            <label>备注
-              <input type="text" id="cfg-notes" placeholder="机位高度、角度、遮挡说明" />
-            </label>
-          </div>
-          <div class="btn-row">
-            <button class="btn btn-primary" id="btn-save-config">保存数据集配置</button>
-            <button class="btn" id="btn-clear-roi-poly">清空多边形点</button>
-          </div>
-          <div class="divider"></div>
-          <div class="btn-row">
-            <input type="number" id="extract-count" value="30" min="5" max="150" class="input-xs" title="抽取帧数" />
-            <button class="btn btn-accent" id="btn-extract-keyframes">抽取 6ch 关键帧去标注</button>
-          </div>
-        </aside>
+          <span class="dirty-pill" id="place-status-pill">待确认摆机</span>
+        </div>
 
-        <div class="card stage-card">
-          <div class="card-head">
-            <h2>热像预览与床区标定 (4x 像素对齐: 160x120 -> 640x480)</h2>
-            <div class="btn-row">
-              <button class="btn btn-sm" id="btn-roi-mode-rect">矩形框选模式</button>
-              <button class="btn btn-sm" id="btn-roi-mode-poly">多边形点选模式</button>
-              <button class="btn btn-sm" id="btn-inspect-health">体检 (CRC/噪点)</button>
+        <div class="stage-subbar">
+          <div>
+            <h2>先照图摆好床和设备</h2>
+          </div>
+          <div class="place-mode-row" id="place-mode-row">
+            <button type="button" class="btn btn-sm active" data-place-mount="head_wall">床头墙（标准 · 水平折角45°）</button>
+            <button type="button" class="btn btn-sm" data-place-mount="side_wall">床侧墙（备选）</button>
+            <button type="button" class="btn btn-sm" data-place-mount="top_down">顶装 / 支架俯视</button>
+          </div>
+        </div>
+
+        <div class="hero-stage-grid">
+          <div class="hero-stage-col">
+            <div class="hero-visual-frame" id="place-hero-frame">
+              <img id="placement-diagram-img" class="hero-visual-img" src="static/assets/place_head_wall.svg" alt="房间放床与设备摆放蓝图" />
+            </div>
+            <div class="hero-foot-bar">
+              <div id="placement-spec-bar" class="spec-chips-row"></div>
+              <button type="button" class="btn btn-sm" id="btn-zoom-placement" title="点击全屏放大查看细节">放大查看 ⤢</button>
             </div>
           </div>
-          <div class="canvas-wrap">
-            <canvas id="ds-canvas" width="640" height="480"></canvas>
+
+          <div class="coach-rail">
+            <div id="place-normal-rail" class="rail-pane">
+              <div class="rail-lead" id="placement-diagram-caption">标准摆法：设备装在床头同面墙，向右平移 75cm，镜头向床头水平折角约 45°。</div>
+              <ol class="rail-steps" id="place-rules-list"></ol>
+              <div class="rail-foot">
+                <button type="button" class="btn btn-primary full-w" id="btn-placement-ok">✓ 照图摆好了，开始第 1 场录制 →</button>
+                <button type="button" class="btn full-w" id="btn-placement-toggle-dev">⚠ 我房间摆放有偏差</button>
+              </div>
+            </div>
+
+            <div id="place-dev-rail" class="rail-pane hidden">
+              <div class="dev-rail-head">
+                <strong>哪方面和标准图不同？</strong>
+                <button type="button" class="btn-link" id="btn-dev-back">← 返回标准摆法</button>
+              </div>
+              <div class="dev-chip-col" id="dev-chip-grid">
+                <button type="button" class="dev-chip" data-dev="too_far">装高了 / 离床超过 1.5 米</button>
+                <button type="button" class="dev-chip" data-dev="no_yaw">床头墙没法内旋 45°</button>
+                <button type="button" class="dev-chip" data-dev="heat_or_block">画面有暖气/台灯/窗帘遮挡</button>
+                <button type="button" class="dev-chip" data-dev="angled_bed">装在墙角，床斜着入画</button>
+              </div>
+              <div id="deviation-advice-box" class="dev-advice-box"></div>
+              <div class="rail-foot">
+                <button type="button" class="btn btn-primary full-w" id="btn-placement-dev-next">记下偏差，开始第 1 场录制 →</button>
+              </div>
+            </div>
           </div>
-          <div class="scrubber-row">
-            <button class="btn btn-sm" id="ds-prev-frame">-10</button>
-            <input type="range" id="ds-frame-slider" min="0" max="0" value="0" />
-            <button class="btn btn-sm" id="ds-next-frame">+10</button>
-            <span class="mono" id="ds-frame-info">帧 0 / 0</span>
+        </div>
+      </div>
+
+      <!-- STAGE 1B: IN-PAGE LIVE RECORDING STUDIO (580x362 HERO STAGE + DIRECT RECORDER) -->
+      <div id="setup-stage-record" class="card setup-card hidden">
+        <div class="coach-card-nav">
+          <div class="mini-steps" role="tablist" aria-label="第1步准备小节">
+            <button type="button" class="mini-step-btn" data-setup-stage="placement"><span class="mini-num">1</span>摆机与放床</button>
+            <button type="button" class="mini-step-btn active" data-setup-stage="record"><span class="mini-num">2</span>原地录素材</button>
+            <button type="button" class="mini-step-btn" data-setup-stage="roi"><span class="mini-num">3</span>导入与框床</button>
           </div>
-          <div id="ds-health-box" class="health-box mono">点击「体检 (CRC/噪点)」扫描帧完整性与热像底噪</div>
+          <button type="button" class="receipt-chip-btn" id="btn-rec-back-place">✓ 摆机已确认 · 修改</button>
+        </div>
+
+        <div class="slide-bar">
+          <div id="slide-tabs" class="slide-tabs" aria-label="5 场录制剧本切换"></div>
+          <button type="button" class="btn-link" id="btn-skip-to-import">已有录像？选用本机素材 →</button>
+        </div>
+
+        <div class="hero-stage-grid">
+          <div class="hero-stage-col">
+            <div class="hero-visual-frame" id="slide-hero-frame">
+              <img id="slide-scene-img" class="hero-visual-img" src="static/assets/act_1_cooldown.png" alt="当前录制场景 3D 动作示范" />
+
+              <div id="live-preview-pane" class="live-preview-pane hidden">
+                <img id="live-thermal-img" class="live-thermal-img hidden" alt="实时 MI1602 热像画面" />
+                <div id="live-empty-state" class="live-empty-state">
+                  <div class="live-empty-title" id="live-empty-title">准备连接设备实时画面</div>
+                  <div class="muted" id="live-empty-sub">点击右侧「就在这里开始录制」会自动拉流，或点下方手动预览实时画面。</div>
+                  <button type="button" class="btn btn-sm btn-soft-primary" id="btn-live-connect-now">连接并预览实时画面</button>
+                </div>
+                <div id="live-telemetry-bar" class="hero-spec-bar is-overlay hidden"></div>
+              </div>
+            </div>
+
+            <div class="hero-foot-bar">
+              <div class="stage-mode-switch" role="tablist" aria-label="画面模式切换">
+                <button type="button" class="mode-pill active" id="btn-view-guide">动作示范图</button>
+                <button type="button" class="mode-pill" id="btn-view-live">实时热像画面</button>
+              </div>
+              <div class="btn-row">
+                <span class="rec-live-badge hidden" id="rec-live-badge">● REC 0.0s · 0 帧</span>
+                <button type="button" class="btn btn-sm" id="btn-zoom-scene" title="点击全屏放大查看">放大查看 ⤢</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="coach-rail">
+            <div class="slide-head-row">
+              <h2 id="slide-title">第 1 场：空床与余温冷却</h2>
+              <span class="badge badge-ok" id="slide-duration">约 45 秒</span>
+            </div>
+
+            <div id="slide-focus-banner" class="slide-focus-banner hidden"></div>
+
+            <ol id="slide-cues" class="cue-list"></ol>
+
+            <div class="live-rec-box">
+              <div class="live-ctrl-row">
+                <select id="live-device-select" class="input-compact" aria-label="选择采集设备"></select>
+                <select id="live-source-select" class="input-compact" aria-label="视频源">
+                  <option value="aliyun_oss">云端 OSS</option>
+                  <option value="huawei_ws">WS 直连</option>
+                </select>
+                <span class="dirty-pill" id="live-conn-pill">待连接</span>
+              </div>
+              <button type="button" class="btn btn-rec full-w" id="btn-live-rec-toggle">● 就在这里开始录制</button>
+              <div id="slide-rec-receipt" class="rec-receipt muted hidden"></div>
+            </div>
+
+            <div class="slide-actions">
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" id="btn-slide-prev">← 上一场</button>
+                <button type="button" class="btn btn-sm" id="btn-slide-skip">跳过</button>
+              </div>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-slide-next">下一场 (2/5) →</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 1B-IMPORT: ONE-CLICK LOCAL RECORDING IMPORT -->
+      <div id="setup-stage-import" class="card setup-card hidden">
+        <div class="coach-card-nav">
+          <div class="mini-steps" role="tablist" aria-label="第1步准备小节">
+            <button type="button" class="mini-step-btn" data-setup-stage="placement"><span class="mini-num">1</span>摆机与放床</button>
+            <button type="button" class="mini-step-btn" data-setup-stage="record"><span class="mini-num">2</span>原地录素材</button>
+            <button type="button" class="mini-step-btn active" data-setup-stage="roi"><span class="mini-num">3</span>导入与框床</button>
+          </div>
+          <button type="button" class="receipt-chip-btn" id="import-stage-receipt">回看 5 场剧本</button>
+        </div>
+
+        <div class="stage-subbar">
+          <div>
+            <h2>选用本机已有录像，一键直接进入框床</h2>
+            <p class="muted">已扫描本机录制与教学样例目录（考试集自动隔离），点右侧按钮即可直接导入。</p>
+          </div>
+          <span class="badge badge-ok" id="local-sources-count">正在扫描...</span>
+        </div>
+
+        <div class="import-grid">
+          <div class="import-visual-col">
+            <img class="import-svg" src="static/assets/guide_import_ready.svg" alt="一键导入本机录像示意" />
+            <div class="btn-row mt-sm">
+              <button type="button" class="btn btn-sm btn-soft-primary" id="btn-scan-local-sources">重新扫描</button>
+              <button type="button" class="btn btn-sm" id="btn-import-back-live">← 回到实时录制</button>
+            </div>
+          </div>
+
+          <div class="import-list-col">
+            <div id="local-sources-list" class="local-sources-list"></div>
+
+            <details class="adv-drawer mt-xs">
+              <summary>手动复制别的文件夹？展开查看训练录像存放路径</summary>
+              <div class="adv-drawer-body">
+                <div class="path-row">
+                  <code id="ds-gate-path">datasets/train_batches/</code>
+                  <button type="button" class="btn btn-sm" id="btn-ds-copy-path">复制路径</button>
+                  <button type="button" class="btn btn-sm" id="btn-ds-gate-rescan">放好了，扫描</button>
+                </div>
+              </div>
+            </details>
+          </div>
+        </div>
+      </div>
+
+      <!-- STAGE 1C: THERMAL PREVIEW & BED ROI WORKSPACE -->
+      <div id="datasets-work-view" class="hidden">
+        <div id="receipt-datasets" class="handoff-strip"></div>
+        <div class="two-col two-col-std">
+          <aside class="card sidebar-card">
+            <div class="card-head">
+              <h2>训练录像列表</h2>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btn-open-import-more">+ 导入</button>
+                <button class="btn btn-sm" id="btn-refresh-datasets">重扫</button>
+              </div>
+            </div>
+            <div id="dataset-list" class="list-scroll"></div>
+
+            <div class="divider"></div>
+            <h3>机位与床位设置（<span id="cfg-ds-name">未选择</span>）</h3>
+            <div id="holdout-banner" class="alert-holdout hidden">
+              当前是考试专用录像：仅可预览检查，禁止修改床位、抽帧或加入训练，防止考试作弊。
+            </div>
+
+            <div class="form-grid">
+              <div>
+                <div class="field-lbl">摄像头怎么装的？（点图选中）</div>
+                <div class="mount-card-grid" id="mount-card-grid">
+                  <button type="button" class="mount-card active" data-mount="top_down">
+                    <img src="static/assets/mount_top_down.svg" alt="顶装俯视示意图" />
+                    <div class="mount-card-title">顶装俯视 <span class="mono muted">top_down</span></div>
+                  </button>
+                  <button type="button" class="mount-card" data-mount="side_angled">
+                    <img src="static/assets/mount_side_angled.svg" alt="侧装斜视示意图" />
+                    <div class="mount-card-title">侧装斜视 <span class="mono muted">side_angled</span></div>
+                  </button>
+                </div>
+                <select id="cfg-mount-mode" class="sr-only" aria-hidden="true" tabindex="-1">
+                  <option value="top_down">top_down</option>
+                  <option value="side_angled">side_angled</option>
+                </select>
+              </div>
+            </div>
+
+            <details class="adv-drawer mt-sm">
+              <summary>更多机位选项与坐标（默认固定床位监测款）</summary>
+              <div class="adv-drawer-body form-grid">
+                <label>设备类型
+                  <select id="cfg-device-profile">
+                    <option value="fixed_dual_modal">固定床位监测款（带床区识别）</option>
+                    <option value="portable_ir_service">便携移动款（无固定床区）</option>
+                  </select>
+                </label>
+                <div class="check-with-term">
+                  <label class="inline-check">
+                    <input type="checkbox" id="cfg-roi-enabled" checked />
+                    开启床位参考框
+                  </label>
+                  <button type="button" class="term-chip" data-term="bed_roi">BedROI<i>?</i></button>
+                </div>
+                <label>床区像素坐标 (160×120)
+                  <input type="text" id="cfg-roi-summary" readonly />
+                </label>
+                <label>机位备注
+                  <input type="text" id="cfg-notes" placeholder="例如：离地 2.6 米，床头靠左墙" />
+                </label>
+              </div>
+            </details>
+
+            <div class="btn-row mt-sm">
+              <button class="btn btn-primary" id="btn-save-config">保存床位设置</button>
+              <button class="btn" id="btn-clear-roi-poly">重画床框</button>
+              <span class="dirty-pill" id="ds-dirty-pill">待选录像</span>
+            </div>
+
+            <div class="divider"></div>
+            <div class="step-subhead">
+              <h3>保存后下一步：挑关键画面</h3>
+              <button type="button" class="term-chip" data-term="features_6ch">6ch 特征<i>?</i></button>
+            </div>
+            <div class="extract-row">
+              <label class="inline-label">挑取张数
+                <input type="number" id="extract-count" value="30" min="5" max="150" class="input-xs" />
+              </label>
+              <button class="btn grow" id="btn-extract-keyframes">自动挑关键画面，去涂抹 →</button>
+            </div>
+          </aside>
+
+          <div class="card stage-card">
+            <div class="stage-media-col">
+              <div class="card-head compact-head">
+                <div>
+                  <h2>热成像预览与床位框选</h2>
+                  <p class="muted">在画面上按住鼠标拖出床的位置，保存后自动带入下一步。</p>
+                </div>
+                <div class="btn-row">
+                  <button class="btn btn-sm active" id="btn-roi-mode-rect">画矩形框</button>
+                  <button class="btn btn-sm" id="btn-roi-mode-poly">点选多边形</button>
+                  <button class="btn btn-sm" id="btn-inspect-health">录像体检</button>
+                </div>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="ds-canvas" width="640" height="480"></canvas>
+                <div id="ds-empty-overlay" class="canvas-empty-overlay">
+                  <img class="empty-thumb" src="static/assets/guide_scene_example.svg" alt="热成像与床位示意" />
+                  <div class="empty-title">请从左侧选一段录像开始预览</div>
+                  <div class="empty-desc">选中后这里会直接显示热成像画面，并支持拖动框出床的位置。</div>
+                </div>
+              </div>
+              <div class="scrubber-row">
+                <button class="btn btn-sm" id="ds-prev-frame">-10帧</button>
+                <input type="range" id="ds-frame-slider" min="0" max="0" value="0" aria-label="录像帧进度" />
+                <button class="btn btn-sm" id="ds-next-frame">+10帧</button>
+                <span class="mono" id="ds-frame-info">帧 0 / 0</span>
+              </div>
+              <div id="ds-health-box" class="health-box">点击右上角「录像体检」，可检查是否丢帧或温度底噪是否正常。</div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
     <!-- TAB 2: SCENE SEGMENTATION & KEYPOINTS -->
     <section id="tab-scene" class="tab-panel">
-      <div class="tab-guide-tip">本页操作口诀：选左侧样本 -> 按 [2]选床/[3]选人涂抹修正掩码 -> 按 [4][5] 点选 P1 中心与头部（双人再按 [6][7] 点 P2） -> 按 Ctrl+S 保存核验，按 N 跳下一张。</div>
-      <div class="two-col">
-        <aside class="card sidebar-card">
-          <div class="card-head">
-            <h2>场景样本队列</h2>
-            <button class="btn btn-sm" id="btn-refresh-scene">刷新</button>
-          </div>
-          <div class="form-row">
-            <select id="scene-filter-ds"><option value="">全部训练集</option></select>
-            <select id="scene-filter-status">
-              <option value="">全部状态</option>
-              <option value="prelabel">待核验</option>
-              <option value="annotated">已核验</option>
-            </select>
-          </div>
-          <div id="scene-sample-list" class="list-scroll tall"></div>
-        </aside>
+      <div id="receipt-scene" class="handoff-strip hidden"></div>
 
-        <div class="card stage-card">
-          <div class="card-head">
-            <div>
-              <h2 id="scene-current-title">场景标注画布</h2>
-              <p class="muted" id="scene-current-meta">请选择左侧样本，支持 6-ch features.npz 与双人头肩点</p>
-            </div>
-            <div class="btn-row">
-              <button class="btn btn-sm" id="btn-scene-undo">撤销 Ctrl+Z</button>
-              <button class="btn btn-sm" id="btn-scene-clear-inst">清空头肩点</button>
-              <button class="btn btn-primary" id="btn-scene-save">保存并核验 Ctrl+S</button>
-              <button class="btn btn-sm" id="btn-scene-next">下一张待核验 N</button>
-            </div>
-          </div>
+      <div id="scene-gate-card" class="coach-gate-card">
+        <img class="gate-visual" src="static/assets/guide_scene_example.svg" alt="标准涂抹示范图" />
+        <div class="gate-title">还没有待涂抹的关键画面</div>
+        <div class="gate-desc">先在第 1 步选录像、框床位并点「自动挑关键画面」，系统会挑出最值得改的几张图送到这里（蓝涂床、橙涂人、余温留蓝）。</div>
+        <div class="btn-row mt-xs">
+          <button type="button" class="btn btn-primary" id="btn-scene-gate-go">去第 1 步摆机、录素材并挑画面 →</button>
+        </div>
+      </div>
 
-          <div class="toolbar">
-            <div class="tool-group">
-              <span class="tool-lbl">语义类别:</span>
-              <button class="btn btn-sm cls-btn" data-cls="0">0 背景 [1]</button>
-              <button class="btn btn-sm cls-btn active" data-cls="1">1 床铺(蓝) [2]</button>
-              <button class="btn btn-sm cls-btn" data-cls="2">2 人体(橙) [3]</button>
+      <div id="scene-work-view" class="hidden">
+        <div class="two-col two-col-scene">
+          <aside class="card sidebar-card">
+            <div class="card-head">
+              <h2>待核验画面</h2>
+              <button class="btn btn-sm" id="btn-refresh-scene">刷新</button>
             </div>
-            <div class="tool-group">
-              <span class="tool-lbl">工具:</span>
-              <button class="btn btn-sm tool-btn active" data-tool="brush">画笔 [B]</button>
-              <button class="btn btn-sm tool-btn" data-tool="poly">多边形 [P]</button>
-              <button class="btn btn-sm tool-btn" data-tool="rect">矩形 [R]</button>
-              <button class="btn btn-sm tool-btn" data-tool="p1_c">P1中心 [4]</button>
-              <button class="btn btn-sm tool-btn" data-tool="p1_h">P1头部 [5]</button>
-              <button class="btn btn-sm tool-btn" data-tool="p2_c">P2中心 [6]</button>
-              <button class="btn btn-sm tool-btn" data-tool="p2_h">P2头部 [7]</button>
+            <div class="form-row">
+              <select id="scene-filter-ds" class="grow" aria-label="按录像筛选"><option value="">全部录像</option></select>
+              <select id="scene-filter-status" aria-label="按核验状态筛选">
+                <option value="">全部</option>
+                <option value="prelabel">待核验</option>
+                <option value="annotated">已核验</option>
+              </select>
             </div>
-            <div class="tool-group">
-              <label>笔刷 <input type="range" id="scene-brush-size" min="1" max="12" value="4" /> <span id="scene-brush-val" class="mono">4</span>px</label>
-              <label>透明度 <input type="range" id="scene-alpha" min="10" max="90" value="50" /></label>
-            </div>
-          </div>
+            <div id="scene-sample-list" class="list-scroll tall"></div>
+          </aside>
 
-          <div class="canvas-stack" id="scene-canvas-stack">
-            <canvas id="scene-bg-canvas" width="640" height="480"></canvas>
-            <canvas id="scene-mask-canvas" width="640" height="480"></canvas>
-            <canvas id="scene-ui-canvas" width="640" height="480"></canvas>
-          </div>
-          <div class="hint-bar mono" id="scene-inst-summary">
-            双人实例: 暂无 | 多边形闭合: 双击或按 Enter | 快捷键: [1/2/3]选类 [B/P/R]工具 [4-7]头肩点
+          <div class="card stage-card">
+            <div class="card-head compact-head">
+              <div class="title-with-pill">
+                <div>
+                  <h2 id="scene-current-title">涂抹修正“床”和“人”</h2>
+                  <p class="muted" id="scene-current-meta">请从左侧选一张画面，把错认的余温或被子轻轻改对即可</p>
+                </div>
+                <span class="dirty-pill" id="scene-dirty-pill">待选画面</span>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btn-scene-undo">撤销 Ctrl+Z</button>
+                <button class="btn btn-sm" id="btn-scene-next">下一张 [N]</button>
+                <button class="btn btn-primary" id="btn-scene-save">保存并标记完成 (Ctrl+S)</button>
+              </div>
+            </div>
+
+            <div class="scene-editor-row">
+              <div class="scene-canvas-col">
+                <div class="canvas-stack" id="scene-canvas-stack">
+                  <canvas id="scene-bg-canvas" width="640" height="480"></canvas>
+                  <canvas id="scene-mask-canvas" width="640" height="480"></canvas>
+                  <canvas id="scene-ui-canvas" width="640" height="480"></canvas>
+                  <div id="scene-empty-overlay" class="canvas-empty-overlay">
+                    <img class="empty-thumb" src="static/assets/guide_scene_example.svg" alt="标准涂抹示范图" />
+                    <div class="empty-title">请从左侧挑一张画面开始涂抹</div>
+                    <div class="empty-desc">示范如上图：床铺涂蓝（余温保留蓝色），只把人体涂成橙色。</div>
+                    <button class="btn btn-primary btn-sm" id="btn-scene-go-extract">回第 1 步挑更多画面 →</button>
+                  </div>
+                </div>
+                <div class="hint-bar mono" id="scene-inst-summary">
+                  当前未标注人物点位 · 快捷键：[1/2/3] 换颜色 · [B/R/P] 换工具 · [Ctrl+S] 保存
+                </div>
+              </div>
+
+              <div class="scene-tool-dock" aria-label="涂抹工具面板">
+                <details class="example-drawer">
+                  <summary>10 秒看懂怎么涂（展开示范图）</summary>
+                  <div class="example-drawer-body">
+                    <img class="example-img" src="static/assets/guide_scene_example.svg" alt="左图原始热像，右图床蓝人橙与绿色头肩点" />
+                    <div class="example-legend">
+                      <span><i class="swatch-dot sw-bed"></i>整张床(含余温)涂蓝</span>
+                      <span><i class="swatch-dot sw-person"></i>只把人体涂橙</span>
+                      <span><i class="swatch-dot sw-kp"></i>绿点标中心与头</span>
+                    </div>
+                  </div>
+                </details>
+
+                <div class="dock-section">
+                  <div class="dock-title">① 选颜色涂抹</div>
+                  <div class="dock-stack">
+                    <button class="btn btn-sm cls-btn" data-cls="0"><span class="swatch-dot sw-bg"></span>橡皮 / 背景 [1]</button>
+                    <button class="btn btn-sm cls-btn active" data-cls="1"><span class="swatch-dot sw-bed"></span>床铺（蓝色）[2]</button>
+                    <button class="btn btn-sm cls-btn" data-cls="2"><span class="swatch-dot sw-person"></span>人体（橙色）[3]</button>
+                  </div>
+                </div>
+
+                <div class="dock-section">
+                  <div class="dock-title">② 选画笔与粗细</div>
+                  <div class="dock-btn-row">
+                    <button class="btn btn-sm tool-btn active" data-tool="brush">画笔 [B]</button>
+                    <button class="btn btn-sm tool-btn" data-tool="rect">框选 [R]</button>
+                    <button class="btn btn-sm tool-btn" data-tool="poly">多边形 [P]</button>
+                  </div>
+                  <div class="slider-line">
+                    <span class="slider-lbl">笔刷</span>
+                    <input type="range" id="scene-brush-size" min="1" max="12" value="4" aria-label="笔刷粗细" />
+                    <span class="slider-val mono"><span id="scene-brush-val">4</span>px</span>
+                  </div>
+                  <div class="slider-line">
+                    <span class="slider-lbl">透明</span>
+                    <input type="range" id="scene-alpha" min="10" max="90" value="50" aria-label="涂抹透明度" />
+                    <span class="slider-val mono" id="scene-alpha-val">50%</span>
+                  </div>
+                </div>
+
+                <details class="adv-drawer">
+                  <summary>双人画面？展开标头肩点 [4-7]</summary>
+                  <div class="adv-drawer-body dock-section">
+                    <div class="dock-grid-2">
+                      <button class="btn btn-sm tool-btn" data-tool="p1_c">人1中心 [4]</button>
+                      <button class="btn btn-sm tool-btn" data-tool="p1_h">人1头部 [5]</button>
+                      <button class="btn btn-sm tool-btn" data-tool="p2_c">人2中心 [6]</button>
+                      <button class="btn btn-sm tool-btn" data-tool="p2_h">人2头部 [7]</button>
+                    </div>
+                    <button class="btn btn-sm full-w mt-xs" id="btn-scene-clear-inst">清空人物点位</button>
+                  </div>
+                </details>
+              </div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 3: ACTION TIMELINE & SOP CHECKLIST -->
+    <!-- TAB 3: ACTION TIMELINE & SOP -->
     <section id="tab-action" class="tab-panel">
-      <div class="tab-guide-tip">本页操作口诀：选训练集 -> 播看关键帧并在动作起止处点「用当前帧」添加姿态区间，或在跌倒/俯身护理时刻点「打事件标记」 -> 点「保存动作标注 JSON」。</div>
-      <div class="two-col">
-        <aside class="card sidebar-card">
-          <div class="card-head">
-            <h2>动作时序标注</h2>
-            <button class="btn btn-sm" id="btn-scan-tracks">扫描追踪 ID</button>
-          </div>
-          <label>选择训练集
-            <select id="action-ds-select"></select>
-          </label>
-          <div id="action-tracks-box" class="mono muted-box">未扫描追踪列表（默认 track_id=1，或填 0 匹配单人全局）</div>
+      <div id="receipt-action" class="handoff-strip hidden"></div>
 
-          <div class="divider"></div>
-          <h3>添加姿态区间 (Posture Segment)</h3>
-          <div class="form-grid">
-            <label>Track ID (0=通用单人) <input type="number" id="act-seg-tid" value="1" min="0" /></label>
-            <div class="btn-row">
-              <label class="grow">起始帧 <input type="number" id="act-seg-start" value="0" min="0" /></label>
-              <button class="btn btn-sm" id="btn-mark-seg-start">用当前帧</button>
-            </div>
-            <div class="btn-row">
-              <label class="grow">结束帧 <input type="number" id="act-seg-end" value="30" min="0" /></label>
-              <button class="btn btn-sm" id="btn-mark-seg-end">用当前帧</button>
-            </div>
-            <label>姿态类别
-              <select id="act-seg-label">
-                <option value="STANDING">STANDING (站立/走动)</option>
-                <option value="SITTING">SITTING (坐起/床边久坐)</option>
-                <option value="LYING_IN_BED">LYING_IN_BED (卧床/入睡)</option>
-                <option value="LYING_FLOOR">LYING_FLOOR (倒地卧地)</option>
-              </select>
-            </label>
-            <button class="btn btn-sm btn-primary" id="btn-add-segment">添加姿态区间</button>
-          </div>
+      <div id="action-gate-card" class="coach-gate-card">
+        <img class="gate-visual" src="static/assets/card_action_tune.svg" alt="动作时间轴示意" />
+        <div class="gate-title">先准备训练录像，再来标记动作</div>
+        <div class="gate-desc">标出站、坐、卧床与跌倒/照护瞬间，帮助模型区分真实摔倒与护工床边弯腰。</div>
+        <div class="btn-row mt-xs">
+          <button type="button" class="btn btn-primary" id="btn-action-gate-go">去第 1 步摆机并录素材 →</button>
+        </div>
+      </div>
 
-          <div class="divider"></div>
-          <h3>添加瞬时事件点 (Event Marker)</h3>
-          <div class="form-grid">
-            <label>事件类型
-              <select id="act-ev-type">
-                <option value="fall_impact">fall_impact (快速摔倒冲击)</option>
-                <option value="fall_down">fall_down (滑坐/确认倒地)</option>
-                <option value="bed_care">bed_care (双人床边照护-非跌倒)</option>
-              </select>
-            </label>
-            <div class="btn-row">
-              <label class="grow">帧号 <input type="number" id="act-ev-frame" value="0" min="0" /></label>
-              <label>窗口± <input type="number" id="act-ev-rad" value="8" min="2" max="25" class="input-xs" /></label>
-            </div>
-            <button class="btn btn-sm btn-accent" id="btn-add-event">在当前帧打事件标记</button>
-          </div>
+      <div id="action-work-view" class="hidden">
+        <div class="two-col two-col-std">
+          <aside class="card sidebar-card action-sidebar">
+            <div class="action-sidebar-top">
+              <div class="card-head compact-head">
+                <h2>动作与跌倒标记</h2>
+                <span class="dirty-pill" id="action-dirty-pill">待选录像</span>
+              </div>
+              <label>选择要标记的录像
+                <select id="action-ds-select"></select>
+              </label>
 
-          <div class="divider"></div>
-          <h3>实拍边角动作 Checklist</h3>
-          <div id="sop-checklist-box" class="checklist"></div>
-          <button class="btn btn-primary full-w" id="btn-save-action">保存动作标注 JSON</button>
-        </aside>
+              <div class="seg-tabs" role="tablist" aria-label="标记模式切换">
+                <button class="seg-tab-btn active" data-seg="posture" role="tab">标一段姿势</button>
+                <button class="seg-tab-btn" data-seg="event" role="tab">打事件点</button>
+                <button class="seg-tab-btn" data-seg="sop" role="tab">特殊场景</button>
+              </div>
 
-        <div class="card stage-card">
-          <div class="card-head">
-            <h2>帧播放器与时间轴</h2>
-            <div class="btn-row">
-              <button class="btn btn-sm" id="btn-act-play">播放 / 暂停</button>
-              <button class="btn btn-sm" id="btn-act-step-back">-5帧</button>
-              <button class="btn btn-sm" id="btn-act-step-fwd">+5帧</button>
+              <div id="seg-panel-posture" class="seg-panel active">
+                <div class="form-grid">
+                  <div class="btn-row">
+                    <label class="grow">开始帧 <input type="number" id="act-seg-start" value="0" min="0" /></label>
+                    <button class="btn btn-sm align-end" id="btn-mark-seg-start">设为当前帧</button>
+                  </div>
+                  <div class="btn-row">
+                    <label class="grow">结束帧 <input type="number" id="act-seg-end" value="30" min="0" /></label>
+                    <button class="btn btn-sm align-end" id="btn-mark-seg-end">设为当前帧</button>
+                  </div>
+                  <label>这段时间的姿势
+                    <select id="act-seg-label">
+                      <option value="STANDING">站立 / 走动</option>
+                      <option value="SITTING">坐着 / 床边坐起</option>
+                      <option value="LYING_IN_BED">躺在床上 / 入睡</option>
+                      <option value="LYING_FLOOR">倒在地上（跌倒后）</option>
+                    </select>
+                  </label>
+                  <button class="btn btn-soft-primary full-w" id="btn-add-segment">+ 添加这段姿势区间</button>
+                </div>
+              </div>
+
+              <div id="seg-panel-event" class="seg-panel">
+                <div class="form-grid">
+                  <label>发生了什么事件
+                    <select id="act-ev-type">
+                      <option value="fall_impact">猛然摔倒（快速倒地瞬间）</option>
+                      <option value="fall_down">滑坐 / 缓慢倒地确认</option>
+                      <option value="bed_care">护工床边弯腰照护（不是跌倒）</option>
+                    </select>
+                  </label>
+                  <details class="adv-drawer">
+                    <summary>手动调整帧号与前后窗口（默认取当前帧）</summary>
+                    <div class="adv-drawer-body btn-row">
+                      <label class="grow">帧号 <input type="number" id="act-ev-frame" value="0" min="0" /></label>
+                      <label>前后±帧 <input type="number" id="act-ev-rad" value="8" min="2" max="25" class="input-xs" /></label>
+                    </div>
+                  </details>
+                  <button class="btn btn-soft-accent full-w" id="btn-add-event">在当前画面打一个事件标记</button>
+                </div>
+              </div>
+
+              <div id="seg-panel-sop" class="seg-panel">
+                <div class="form-grid">
+                  <div class="muted">勾选这段录像里包含的特殊情况（帮助自检覆盖度）：</div>
+                  <div id="sop-checklist-box" class="checklist"></div>
+                  <details class="adv-drawer">
+                    <summary>
+                      多人录像时：扫描人物编号
+                      <button type="button" class="term-chip" data-term="track_id">Track ID<i>?</i></button>
+                    </summary>
+                    <div class="adv-drawer-body form-grid">
+                      <button class="btn btn-sm" id="btn-scan-tracks">自动扫描人物编号</button>
+                      <div id="action-tracks-box" class="mono muted-box">默认人物编号 1（单人填 0 或 1 均可）</div>
+                      <label>指定人物编号 (0=通用单人)
+                        <input type="number" id="act-seg-tid" value="1" min="0" />
+                      </label>
+                    </div>
+                  </details>
+                </div>
+              </div>
             </div>
-          </div>
-          <div class="canvas-wrap">
-            <canvas id="action-canvas" width="640" height="480"></canvas>
-          </div>
-          <div class="scrubber-row">
-            <input type="range" id="action-frame-slider" min="0" max="0" value="0" />
-            <span class="mono" id="action-frame-info">帧 0 / 0</span>
-          </div>
-          <div class="timeline-visual" id="action-timeline-bar"></div>
-          <div class="split-lists">
-            <div>
-              <h4>已标定姿态区间</h4>
-              <div id="action-segments-list" class="list-scroll short"></div>
+
+            <div class="action-sidebar-foot">
+              <button class="btn btn-primary full-w" id="btn-save-action">保存本段录像的动作标注</button>
             </div>
-            <div>
-              <h4>已标定事件锚点</h4>
-              <div id="action-events-list" class="list-scroll short"></div>
+          </aside>
+
+          <div class="card stage-card">
+            <div class="stage-media-col">
+              <div class="card-head compact-head">
+                <h2>录像播放与动作时间轴</h2>
+                <div class="btn-row">
+                  <button class="btn btn-sm" id="btn-act-play">播放 / 暂停</button>
+                  <button class="btn btn-sm" id="btn-act-step-back">-5帧</button>
+                  <button class="btn btn-sm" id="btn-act-step-fwd">+5帧</button>
+                </div>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="action-canvas" width="640" height="480"></canvas>
+                <div id="action-empty-overlay" class="canvas-empty-overlay">
+                  <img class="empty-thumb" src="static/assets/card_action_tune.svg" alt="动作时间轴示意" />
+                  <div class="empty-title">请先从左侧选择录像</div>
+                  <div class="empty-desc">选中后拖动进度条即可标出站、坐、躺与跌倒瞬间。</div>
+                  <button class="btn btn-primary btn-sm" id="btn-action-go-datasets">查看第 1 步录像 →</button>
+                </div>
+              </div>
+              <div class="scrubber-row">
+                <input type="range" id="action-frame-slider" min="0" max="0" value="0" aria-label="动作帧进度" />
+                <span class="mono" id="action-frame-info">帧 0 / 0</span>
+              </div>
+              <div class="timeline-legend">
+                <span><i class="swatch-dot" style="background:#38bdf8"></i>站立</span>
+                <span><i class="swatch-dot" style="background:#a855f7"></i>坐着</span>
+                <span><i class="swatch-dot" style="background:#22c55e"></i>卧床</span>
+                <span><i class="swatch-dot" style="background:#ef4444"></i>倒地</span>
+                <span><i class="swatch-dot" style="background:#f59e0b"></i>事件点</span>
+              </div>
+              <div class="timeline-visual" id="action-timeline-bar"></div>
+              <div class="split-lists">
+                <div>
+                  <h4>已标定姿势区间</h4>
+                  <div id="action-segments-list" class="list-scroll short"></div>
+                </div>
+                <div>
+                  <h4>已标定事件标记</h4>
+                  <div id="action-events-list" class="list-scroll short"></div>
+                </div>
+              </div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- TAB 4: TRAINING CONSOLE -->
+    <!-- TAB 4: ONE-CLICK TRAINING -->
     <section id="tab-train" class="tab-panel">
-      <div class="tab-guide-tip">本页操作口诀：常规按顺序执行「2. 训练 SceneNet」->「3. 训练 ActionNet」->「4. 启动 A/B 全量评测」（同一时间运行 1 个任务，下方实时显示日志）。</div>
-      <div class="cards-grid">
-        <div class="card">
-          <h3>1. 批量抽取关键帧 (Prelabels + features.npz)</h3>
-          <p class="muted">从非留出训练集导出 6 通道时序张量，供场景画布审核。</p>
-          <label>最大抽帧数 <input type="number" id="job-extract-max" value="80" min="10" max="400" /></label>
-          <button class="btn btn-primary" id="btn-job-extract">启动抽帧任务</button>
-        </div>
-        <div class="card">
-          <h3>2. 训练 ThermalSceneNet (场景分割+头肩)</h3>
-          <p class="muted">使用 6 通道 features.npz + Voronoi 偏移 + 合成增强，导出至 candidate_models。</p>
-          <div class="form-row">
-            <label>Epochs <input type="number" id="job-scene-ep" value="25" min="5" max="120" /></label>
-            <label>Batch <input type="number" id="job-scene-bs" value="16" min="4" max="64" /></label>
+      <div id="receipt-train" class="handoff-strip ingredients-strip"></div>
+
+      <div class="train-steps-grid">
+        <div class="card train-step-card">
+          <div class="step-card-top">
+            <span class="step-pill">第 1 步</span>
+            <button type="button" class="term-chip" data-term="scene_net">ThermalSceneNet<i>?</i></button>
           </div>
-          <label class="inline-check"><input type="checkbox" id="job-scene-use-manual" checked /> 加载人工场景标注 (6ch features.npz)</label>
-          <button class="btn btn-primary" id="btn-job-scene">训练 SceneNet</button>
+          <h3>训练「识人识床」模型</h3>
+          <p class="muted">把你涂抹修正过的“床”和“人”教给新模型，只在本地测试区生成，绝不影响线上设备。</p>
+          <details class="adv-drawer">
+            <summary>
+              训练参数（默认已调好）
+              <button type="button" class="term-chip" data-term="epochs_batch">Epochs / Batch<i>?</i></button>
+            </summary>
+            <div class="adv-drawer-body">
+              <div class="form-row">
+                <label class="grow">训练轮数 (Epochs) <input type="number" id="job-scene-ep" value="25" min="5" max="120" /></label>
+                <label class="grow">批大小 (Batch) <input type="number" id="job-scene-bs" value="16" min="4" max="64" /></label>
+              </div>
+              <label class="inline-check"><input type="checkbox" id="job-scene-use-manual" checked /> 加入我刚才的人工涂抹标注</label>
+            </div>
+          </details>
+          <button class="btn btn-primary train-cta" id="btn-job-scene">开始训练（识人识床）</button>
         </div>
-        <div class="card">
-          <h3>3. 训练 ThermalActionNet (16x18 时序动作)</h3>
-          <p class="muted">混合合成序列与真实动作时间轴标注 (3x 过采样)。</p>
-          <div class="form-row">
-            <label>Epochs <input type="number" id="job-action-ep" value="35" min="5" max="120" /></label>
-            <label>Batch <input type="number" id="job-action-bs" value="64" min="16" max="256" /></label>
+
+        <div class="card train-step-card">
+          <div class="step-card-top">
+            <span class="step-pill">第 2 步</span>
+            <button type="button" class="term-chip" data-term="action_net">ThermalActionNet<i>?</i></button>
           </div>
-          <label class="inline-check"><input type="checkbox" id="job-action-use-real" checked /> 混合真实动作时间轴标注</label>
-          <button class="btn btn-primary" id="btn-job-action">训练 ActionNet</button>
+          <h3>训练「动作与跌倒」模型</h3>
+          <p class="muted">把你标记的站/坐/躺和跌倒、护理瞬间融入模型，提升慢速摔倒检出与抗误报能力。</p>
+          <details class="adv-drawer">
+            <summary>
+              训练参数（默认已调好）
+              <button type="button" class="term-chip" data-term="epochs_batch">Epochs / Batch<i>?</i></button>
+            </summary>
+            <div class="adv-drawer-body">
+              <div class="form-row">
+                <label class="grow">训练轮数 (Epochs) <input type="number" id="job-action-ep" value="35" min="5" max="120" /></label>
+                <label class="grow">批大小 (Batch) <input type="number" id="job-action-bs" value="64" min="16" max="256" /></label>
+              </div>
+              <label class="inline-check"><input type="checkbox" id="job-action-use-real" checked /> 混合我标记的真实动作片段</label>
+            </div>
+          </details>
+          <button class="btn train-cta" id="btn-job-action">开始训练（动作跌倒）</button>
         </div>
-        <div class="card">
-          <h3>4. 运行 6 门禁 A/B 评测 (含全部留出集)</h3>
-          <p class="muted">对比 Heuristic vs Candidate ONNX，产出 eval_report.json 与 4 列分离图组。</p>
-          <label>实验 ID (留空自动时间戳) <input type="text" id="job-bench-exp" placeholder="exp_custom_v1" /></label>
-          <label>模型目录
-            <select id="job-bench-src">
-              <option value="auto">自动 (优先 candidate_models)</option>
-              <option value="candidate">仅 candidate_models</option>
-              <option value="shipped">当前已发布 code/ts 模型</option>
-            </select>
-          </label>
-          <button class="btn btn-accent" id="btn-job-bench">启动 A/B 全量评测</button>
+
+        <div class="card train-step-card">
+          <div class="step-card-top">
+            <span class="step-pill">第 3 步</span>
+            <div class="btn-row">
+              <button type="button" class="term-chip" data-term="gates_ab">6 门禁 A/B<i>?</i></button>
+              <button type="button" class="term-chip" data-term="onnx">ONNX<i>?</i></button>
+            </div>
+          </div>
+          <h3>发起「全面考试」评测</h3>
+          <p class="muted">用自动锁定的考试录像对比旧方案与新模型，生成 6 项体检结论和肉眼对比图。</p>
+          <details class="adv-drawer">
+            <summary>评测选项（默认自动命名）</summary>
+            <div class="adv-drawer-body form-grid">
+              <label>本次考试编号（留空自动生成） <input type="text" id="job-bench-exp" placeholder="例如：exp_custom_v1" /></label>
+              <label>考试对象
+                <select id="job-bench-src">
+                  <option value="auto">自动（优先测刚训好的新模型）</option>
+                  <option value="candidate">只测本地新训练模型</option>
+                  <option value="shipped">只测当前线上已发布模型（摸底）</option>
+                </select>
+              </label>
+            </div>
+          </details>
+          <button class="btn train-cta" id="btn-job-bench">开始全面考试评测</button>
         </div>
       </div>
 
-      <div class="two-col mt">
-        <aside class="card sidebar-card">
+      <details class="adv-drawer card-drawer mt-sm">
+        <summary>可选工具：一次性从所有训练录像批量挑帧（通常已在「1. 摆机与录框」做过，可跳过）</summary>
+        <div class="adv-drawer-body btn-row">
+          <label class="inline-label">每批最多抽取帧数
+            <input type="number" id="job-extract-max" value="80" min="10" max="400" class="input-xs" />
+          </label>
+          <button class="btn btn-sm" id="btn-job-extract">启动全量批量挑帧</button>
+        </div>
+      </details>
+
+      <div class="two-col two-col-train-logs mt-sm">
+        <aside class="card log-side-card">
           <div class="card-head">
-            <h2>任务队列与历史</h2>
+            <h2>任务记录</h2>
             <button class="btn btn-sm" id="btn-refresh-jobs">刷新</button>
           </div>
-          <div id="jobs-list" class="list-scroll"></div>
+          <div id="jobs-list" class="list-scroll log-list-fill"></div>
         </aside>
-        <div class="card stage-card">
+        <div class="card log-main-card">
           <div class="card-head">
-            <h2 id="job-log-title">实时运行日志</h2>
-            <button class="btn btn-sm btn-danger" id="btn-cancel-job">终止当前任务</button>
+            <h2 id="job-log-title">实时运行进度</h2>
+            <button class="btn btn-sm btn-danger" id="btn-cancel-job">停止当前任务</button>
           </div>
-          <pre id="job-log-view" class="log-console">暂无任务日志...</pre>
+          <pre id="job-log-view" class="log-console">等待你点击上方「开始训练」或「开始全面考试评测」...</pre>
         </div>
       </div>
     </section>
 
     <!-- TAB 5: EVALUATION & GATED PUBLISH -->
     <section id="tab-eval" class="tab-panel">
-      <div class="tab-guide-tip">本页操作口诀：选最新实验 -> 确认 5 项自动门禁全绿 -> 目视抽检下方 4 列对比图无误后勾选「Gate 6 人工签字」-> 发布候选模型至 ts 与 sanjia。</div>
-      <div class="card">
-        <div class="card-head">
+      <div id="receipt-eval" class="handoff-strip hidden"></div>
+
+      <div id="eval-empty-state" class="coach-gate-card">
+        <img class="gate-visual" src="static/assets/card_baseline_audit.svg" alt="安全体检成绩单示意" />
+        <div class="gate-title">还没有考试成绩单</div>
+        <div class="gate-desc">先去第 4 步「一键训练」点击「开始全面考试评测」，跑完后这里会自动展示 6 项安全体检结果和前后效果对比图。</div>
+        <div class="btn-row mt-xs">
+          <button class="btn btn-primary" id="btn-eval-go-train">去第 4 步发起考试 →</button>
+        </div>
+      </div>
+
+      <div id="eval-report-shell" class="card hidden">
+        <div id="eval-toolbar" class="card-head hidden">
           <div class="btn-row">
-            <h2>A/B 评测门禁与发布决策</h2>
-            <select id="eval-exp-select"></select>
-            <button class="btn btn-sm" id="btn-refresh-eval">刷新实验</button>
+            <h2>考试成绩单与安全上线</h2>
+            <select id="eval-exp-select" class="eval-select" aria-label="选择考试记录"></select>
+            <button class="btn btn-sm" id="btn-refresh-eval">刷新</button>
           </div>
           <div class="btn-row">
             <label class="inline-check">
               <input type="checkbox" id="eval-human-confirm" />
-              我已目视核验下方四列分离图组与留出集跌倒检出 (Gate 6 人工签字)
+              我已看过下方对比图，确认人床清楚、跌倒正常（第 6 项人工复核）
             </label>
-            <button class="btn btn-sm" id="btn-signoff-only">仅保存签字</button>
-            <button class="btn btn-accent" id="btn-publish-models" disabled>发布候选 ONNX 至 ts 与 sanjia</button>
+            <button class="btn btn-sm" id="btn-signoff-only">仅保存复核</button>
+            <button class="btn btn-primary" id="btn-publish-models" disabled>正式发布到现场设备</button>
           </div>
         </div>
 
-        <div id="gates-grid" class="gates-grid"></div>
-        <div class="divider"></div>
-        <h3>真实数据集 A/B 实测指标 (含零样本 Holdout)</h3>
-        <div class="table-wrap">
-          <table class="data-table" id="eval-metrics-table">
-            <thead>
-              <tr>
-                <th>数据集</th>
-                <th>安装模式 / 形态</th>
-                <th>引擎</th>
-                <th>帧数</th>
-                <th>Median ms</th>
-                <th>P95 ms</th>
-                <th>确认跌倒</th>
-                <th>在床占比</th>
-                <th>平均床像素</th>
-                <th>留出隔离</th>
-              </tr>
-            </thead>
-            <tbody></tbody>
-          </table>
+        <div id="eval-report-body" class="hidden">
+          <h3>
+            第一步：6 项上线安全体检
+            <button type="button" class="term-chip" data-term="gates_ab">门禁说明<i>?</i></button>
+          </h3>
+          <div id="gates-grid" class="gates-grid"></div>
+
+          <div class="divider"></div>
+          <h3>第二步：肉眼抽检对比图（人床是否分得干净）</h3>
+          <div id="eval-gallery" class="gallery-grid"></div>
+
+          <details class="adv-drawer mt">
+            <summary>第三步：展开查看详细技术指标</summary>
+            <div class="adv-drawer-body table-wrap">
+              <table class="data-table" id="eval-metrics-table">
+                <thead>
+                  <tr>
+                    <th>录像批次</th>
+                    <th>机位与设备</th>
+                    <th>推理引擎</th>
+                    <th>帧数</th>
+                    <th>平均耗时 (ms)</th>
+                    <th>峰值耗时 (ms)</th>
+                    <th>检出跌倒</th>
+                    <th>在床占比</th>
+                    <th>床区面积</th>
+                    <th>数据用途</th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </details>
         </div>
-        <div class="divider"></div>
-        <h3>4 列人物/床铺分离视觉对比图组</h3>
-        <div id="eval-gallery" class="gallery-grid"></div>
       </div>
     </section>
   </main>
 
-  <script src="static/app.js?v=20261218b"></script>
+  <!-- GLOBAL COACH TERM GLOSSARY POPOVER -->
+  <div id="term-popover" class="term-popover hidden" role="dialog" aria-labelledby="tp-title">
+    <div class="tp-head">
+      <div>
+        <span class="tp-badge" id="tp-term">TERM</span>
+        <strong id="tp-title">术语说明</strong>
+      </div>
+      <button type="button" class="tp-close" id="btn-tp-close" aria-label="关闭图解">×</button>
+    </div>
+    <img id="tp-img" class="tp-img hidden" alt="" />
+    <div class="tp-block">
+      <div class="tp-lbl">大白话是什么</div>
+      <div id="tp-what" class="tp-text"></div>
+    </div>
+    <div class="tp-block">
+      <div class="tp-lbl">为什么需要它</div>
+      <div id="tp-why" class="tp-text"></div>
+    </div>
+    <div class="tp-tip" id="tp-tip"></div>
+  </div>
+
+  <!-- FULLSCREEN MEDIA LIGHTBOX -->
+  <div id="media-lightbox" class="lightbox hidden" role="dialog" aria-modal="true" aria-label="示意图放大查看">
+    <div class="lightbox-card">
+      <div class="lightbox-head">
+        <strong id="lb-title">示意图详情</strong>
+        <button type="button" class="tp-close" id="btn-lb-close" aria-label="关闭大图">×</button>
+      </div>
+      <img id="lb-img" class="lightbox-img" alt="" />
+      <div id="lb-caption" class="lightbox-cap muted"></div>
+    </div>
+  </div>
+
+  <script src="static/app.js?v=20261218n"></script>
 </body>
 </html>

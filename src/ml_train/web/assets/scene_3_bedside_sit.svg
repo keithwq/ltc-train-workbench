@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 250" width="420" height="250" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Microsoft YaHei', sans-serif">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0f1727"/>
+      <stop offset="100%" stop-color="#162238"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="420" height="250" rx="12" fill="url(#bg)"/>
+  <text x="210" y="24" fill="#e2e8f0" font-size="11.5" font-weight="600" text-anchor="middle">第 3 场：躺着 → 床边坐稳停 15 秒 → 起身站直</text>
+
+  <!-- Floor -->
+  <line x1="28" y1="192" x2="392" y2="192" stroke="#334563" stroke-width="2.2"/>
+
+  <!-- Bed Side Profile -->
+  <rect x="66" y="152" width="176" height="40" rx="5" fill="#18253c" stroke="#2d4163" stroke-width="1.5"/>
+  <rect x="66" y="138" width="176" height="16" rx="4" fill="#1f3454" stroke="#38bdf8" stroke-width="1.6"/>
+  <rect x="74" y="128" width="30" height="10" rx="4" fill="#334563"/>
+
+  <!-- Ghosted Lying Posture (Step 1) -->
+  <circle cx="116" cy="128" r="7" fill="#f59e0b" fill-opacity="0.32" stroke="#f59e0b" stroke-dasharray="2 2"/>
+  <rect x="128" y="125" width="76" height="12" rx="6" fill="#f59e0b" fill-opacity="0.26" stroke="#f59e0b" stroke-dasharray="3 2"/>
+
+  <!-- Sitting Up Arc Arrow -->
+  <path d="M 134 116 Q 176 74 216 90" fill="none" stroke="#38bdf8" stroke-width="2" stroke-dasharray="4 3"/>
+  <polygon points="212,84 221,92 210,95" fill="#38bdf8"/>
+  <rect x="116" y="64" width="66" height="19" rx="4" fill="#0b111e" stroke="#38bdf8" stroke-opacity="0.5"/>
+  <text x="149" y="77" fill="#bae6fd" font-size="10" font-weight="600" text-anchor="middle">① 坐起身</text>
+
+  <!-- Sitting Person on Bed Edge (Step 2) -->
+  <circle cx="228" cy="84" r="9.5" fill="#f59e0b"/>
+  <path d="M 228 96 L 228 134 L 254 140 L 254 186" fill="none" stroke="#f59e0b" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="192" y="42" width="112" height="22" rx="6" fill="rgba(168,85,247,0.18)" stroke="#a855f7"/>
+  <text x="248" y="57" fill="#e9d5ff" font-size="10.5" font-weight="600" text-anchor="middle">② 稳坐床沿 15 秒</text>
+
+  <!-- Standing Up Arrow & Ghost Standing Figure (Step 3) -->
+  <path d="M 272 114 L 316 114" fill="none" stroke="#22c55e" stroke-width="2"/>
+  <polygon points="314,109 322,114 314,119" fill="#22c55e"/>
+  <circle cx="342" cy="70" r="8.5" fill="#22c55e" fill-opacity="0.35" stroke="#22c55e" stroke-dasharray="3 2"/>
+  <rect x="334" y="82" width="16" height="58" rx="7" fill="#22c55e" fill-opacity="0.3" stroke="#22c55e" stroke-dasharray="3 2"/>
+  <rect x="314" y="150" width="66" height="20" rx="4" fill="#0b111e" stroke="#22c55e" stroke-opacity="0.5"/>
+  <text x="347" y="164" fill="#86efac" font-size="10" font-weight="600" text-anchor="middle">③ 站直 5s</text>
+
+  <!-- Bottom takeaway pill -->
+  <rect x="44" y="208" width="332" height="26" rx="13" fill="rgba(56,189,248,0.12)" stroke="rgba(56,189,248,0.45)"/>
+  <text x="210" y="225" fill="#bae6fd" font-size="11" font-weight="600" text-anchor="middle">目的：让模型分清「床边久坐」不是摔倒误报</text>
+</svg>

@@ -23,11 +23,14 @@ from ml_train.annotation_store import (
 )
 from ml_train.dataset_store import (
     get_frame_preview,
+    import_local_source,
     inspect_dataset_health,
     list_datasets,
+    list_local_sources,
     save_dataset_config,
 )
 from ml_train.job_manager import JobManager
+from ml_train.live_capture import LiveCaptureManager
 from ml_train.mission_store import (
     activate_mission,
     create_mission,
@@ -39,6 +42,7 @@ from ml_train.paths import (
     WORKBENCH_ROOT,
     get_action_annotations_dir,
     get_candidate_models_dir,
+    get_dataset_configs_path,
     get_experiments_dir,
     get_research_root,
     get_sanjia_root,
@@ -46,6 +50,7 @@ from ml_train.paths import (
 )
 
 WEB_DIR = Path(__file__).resolve().parent / "web"
+LIVE_CAPTURE_KEY = web.AppKey("live_capture", LiveCaptureManager)
 
 
 def _json_error(status: int, message: str) -> web.Response:
@@ -107,11 +112,15 @@ def create_app(
     *,
     research_root: Path | None = None,
     workbench_root: Path | None = None,
+    ts_root: Path | None = None,
+    enable_live_capture: bool = True,
 ) -> web.Application:
     """Create the train-workbench aiohttp web application."""
     r_root = Path(research_root) if research_root is not None else get_research_root()
     w_root = Path(workbench_root) if workbench_root is not None else WORKBENCH_ROOT
+    t_root = Path(ts_root) if ts_root is not None else get_ts_root()
     jobs = JobManager(workbench_root=w_root, research_root=r_root)
+    live_capture = LiveCaptureManager(research_root=r_root, ts_root=t_root, enable_network=enable_live_capture)
 
     RESEARCH_ROOT_KEY = web.AppKey("research_root", Path)
     WORKBENCH_ROOT_KEY = web.AppKey("workbench_root", Path)
@@ -121,8 +130,10 @@ def create_app(
     app[RESEARCH_ROOT_KEY] = r_root
     app[WORKBENCH_ROOT_KEY] = w_root
     app[JOB_MANAGER_KEY] = jobs
+    app[LIVE_CAPTURE_KEY] = live_capture
 
     async def on_shutdown(_app: web.Application) -> None:
+        await live_capture.shutdown()
         await jobs.shutdown()
 
     app.on_shutdown.append(on_shutdown)
@@ -145,12 +156,56 @@ def create_app(
     async def overview_handler(_request: web.Request) -> web.Response:
         datasets = await asyncio.to_thread(list_datasets, research_root=r_root)
         scene_samples = await asyncio.to_thread(list_scene_samples, research_root=r_root)
+
+        persisted_cfgs: dict[str, Any] = {}
+        cfg_path = get_dataset_configs_path(research_root=r_root)
+        if cfg_path.is_file():
+            try:
+                loaded_cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
+                if isinstance(loaded_cfg, dict):
+                    persisted_cfgs = loaded_cfg
+            except Exception:
+                persisted_cfgs = {}
+
+        configured_train_count = sum(
+            1 for d in datasets if not d["is_holdout"] and d["name"] in persisted_cfgs
+        )
+
         action_dir = get_action_annotations_dir(r_root)
         action_files = sorted(p.stem for p in action_dir.glob("*.json")) if action_dir.is_dir() else []
+        action_segments_total = 0
+        action_events_total = 0
+        if action_dir.is_dir():
+            for ap in action_dir.glob("*.json"):
+                try:
+                    adata = json.loads(ap.read_text(encoding="utf-8"))
+                    if isinstance(adata, dict):
+                        action_segments_total += len(adata.get("posture_segments") or [])
+                        action_events_total += len(adata.get("event_markers") or [])
+                except Exception:
+                    pass
+
         cand_dir = get_candidate_models_dir(w_root)
         cand_manifest = {}
         if (cand_dir / "model_manifest.json").is_file():
-            cand_manifest = json.loads((cand_dir / "model_manifest.json").read_text(encoding="utf-8"))
+            try:
+                cand_manifest = json.loads((cand_dir / "model_manifest.json").read_text(encoding="utf-8"))
+            except Exception:
+                cand_manifest = {}
+
+        scene_model_p = cand_dir / "thermal_scene_v1.onnx"
+        action_model_p = cand_dir / "thermal_action_v1.onnx"
+        scene_updated_at = (
+            datetime.fromtimestamp(scene_model_p.stat().st_mtime, tz=timezone.utc).isoformat()
+            if scene_model_p.is_file()
+            else None
+        )
+        action_updated_at = (
+            datetime.fromtimestamp(action_model_p.stat().st_mtime, tz=timezone.utc).isoformat()
+            if action_model_p.is_file()
+            else None
+        )
+
         return web.json_response(
             {
                 "ok": True,
@@ -160,17 +215,22 @@ def create_app(
                     "train_count": sum(1 for d in datasets if not d["is_holdout"]),
                     "holdout_count": sum(1 for d in datasets if d["is_holdout"]),
                     "total_frames": sum(d["frame_count"] for d in datasets),
+                    "configured_train_count": configured_train_count,
                 },
                 "annotations": {
                     "scene_total": len(scene_samples),
                     "scene_verified": sum(1 for s in scene_samples if s["verified"]),
                     "scene_with_npz": sum(1 for s in scene_samples if s["has_features_npz"]),
                     "action_datasets": action_files,
+                    "action_segments_total": action_segments_total,
+                    "action_events_total": action_events_total,
                 },
                 "candidate_models": {
                     "dir": str(cand_dir),
-                    "has_scene": (cand_dir / "thermal_scene_v1.onnx").is_file(),
-                    "has_action": (cand_dir / "thermal_action_v1.onnx").is_file(),
+                    "has_scene": scene_model_p.is_file(),
+                    "has_action": action_model_p.is_file(),
+                    "scene_updated_at_utc": scene_updated_at,
+                    "action_updated_at_utc": action_updated_at,
                     "manifest": cand_manifest,
                 },
                 "active_job": jobs.active_job().to_dict() if jobs.active_job() else None,
@@ -182,6 +242,73 @@ def create_app(
     async def datasets_list_handler(_request: web.Request) -> web.Response:
         datasets = await asyncio.to_thread(list_datasets, research_root=r_root)
         return web.json_response({"ok": True, "datasets": datasets})
+
+    async def local_sources_list_handler(_request: web.Request) -> web.Response:
+        sources = await asyncio.to_thread(list_local_sources, ts_root=t_root, research_root=r_root)
+        return web.json_response({"ok": True, "sources": sources, "ts_url": "http://127.0.0.1:8765/"})
+
+    async def local_sources_import_handler(request: web.Request) -> web.Response:
+        try:
+            payload = await _read_json(request)
+            source_bucket = str(payload.get("source_bucket") or "")
+            name = str(payload.get("name") or "")
+            res = await asyncio.to_thread(
+                import_local_source,
+                source_bucket,
+                name,
+                ts_root=t_root,
+                research_root=r_root,
+            )
+            return web.json_response({"ok": True, **res})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def live_status_handler(_request: web.Request) -> web.Response:
+        return web.json_response({"ok": True, **live_capture.status()})
+
+    async def live_connect_handler(request: web.Request) -> web.Response:
+        try:
+            payload = await _read_json(request) if request.can_read_body else {}
+            st = await live_capture.connect(
+                device_id=payload.get("device_id"),
+                source=payload.get("source"),
+            )
+            return web.json_response({"ok": True, **st})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def live_disconnect_handler(_request: web.Request) -> web.Response:
+        try:
+            st = await live_capture.disconnect()
+            return web.json_response({"ok": True, **st})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def live_frame_handler(_request: web.Request) -> web.Response:
+        try:
+            frame_info = await asyncio.to_thread(live_capture.get_latest_frame_preview)
+            return web.json_response({"ok": True, **frame_info})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def live_record_start_handler(request: web.Request) -> web.Response:
+        try:
+            payload = await _read_json(request) if request.can_read_body else {}
+            res = await live_capture.start_recording(
+                device_id=payload.get("device_id"),
+                scene_id=str(payload.get("scene_id") or ""),
+                source=payload.get("source"),
+            )
+            return web.json_response({"ok": True, **res})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def live_record_stop_handler(_request: web.Request) -> web.Response:
+        try:
+            res = await live_capture.stop_recording()
+            return web.json_response({"ok": True, **res})
+        except Exception as exc:
+            return _handle_domain_error(exc)
 
     async def dataset_health_handler(request: web.Request) -> web.Response:
         name = request.match_info["name"]
@@ -485,6 +612,14 @@ def create_app(
     app.router.add_patch("/api/missions/{mission_id}", mission_patch_handler)
     app.router.add_delete("/api/missions/{mission_id}", mission_delete_handler)
     app.router.add_get("/api/datasets", datasets_list_handler)
+    app.router.add_get("/api/local-sources", local_sources_list_handler)
+    app.router.add_post("/api/local-sources/import", local_sources_import_handler)
+    app.router.add_get("/api/live/status", live_status_handler)
+    app.router.add_post("/api/live/connect", live_connect_handler)
+    app.router.add_post("/api/live/disconnect", live_disconnect_handler)
+    app.router.add_get("/api/live/frame", live_frame_handler)
+    app.router.add_post("/api/live/record/start", live_record_start_handler)
+    app.router.add_post("/api/live/record/stop", live_record_stop_handler)
     app.router.add_get("/api/datasets/{name}/health", dataset_health_handler)
     app.router.add_get("/api/datasets/{name}/frame", dataset_frame_handler)
     app.router.add_put("/api/datasets/{name}/config", dataset_config_put_handler)
