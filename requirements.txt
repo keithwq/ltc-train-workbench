@@ -1,0 +1,9 @@
+# Locked full training dependency specification is maintained in:
+#   d:\dev\ops\dev-infra\env\requirements-train.lock.txt
+torch>=2.5
+onnx>=1.17
+onnxscript>=0.2
+onnxruntime>=1.18
+numpy>=2.0
+pillow>=10.0
+aiohttp>=3.10
