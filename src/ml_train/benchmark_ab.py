@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import argparse
+import contextlib
 import json
 import sys
 import time
+from collections.abc import Iterator
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -17,11 +20,19 @@ _WB_SRC = Path(__file__).resolve().parents[1]
 if str(_WB_SRC) not in sys.path:
     sys.path.insert(0, str(_WB_SRC))
 
-from ml_train.paths import WORKBENCH_ROOT, ensure_thermal_kit_on_path, get_research_root
-
+from ml_train.dataset_store import analytics_config_from_entry, list_dataset_bins, load_dataset_configs
+from ml_train.paths import (
+    WORKBENCH_ROOT,
+    ensure_thermal_kit_on_path,
+    get_annotations_root,
+    get_experiments_dir,
+    get_research_root,
+    get_ts_root,
+)
+from ml_train.real_pseudo_labels import REAL_CANONICAL_CONFIGS, is_holdout_dataset
 ensure_thermal_kit_on_path()
 
-from ml_train.real_pseudo_labels import REAL_CANONICAL_CONFIGS
+from thermal_kit.analytics import ml_action, ml_detector, ml_runtime
 from thermal_kit.analytics.config import AnalyticsConfig
 from thermal_kit.analytics.evaluation import run_algorithm_stress_suite
 from thermal_kit.analytics.pipeline import ThermalAnalyticsPipeline
@@ -29,6 +40,7 @@ from thermal_kit.protocol import HEIGHT, WIDTH, parse_spi_frame
 from thermal_kit.recorder import sort_bin_files
 
 OUT_DIR = get_research_root() / "experiments" / "ml_kernel_ab_benchmark"
+DEFAULT_MODELS_DIR = WORKBENCH_ROOT / "artifacts" / "models"
 SAMPLES_DIR = get_research_root() / "datasets" / "train_batches"
 
 
@@ -161,7 +173,9 @@ def _run_dataset_pass(
     from ml_train.paths import resolve_dataset_dir
 
     ds_dir = resolve_dataset_dir(ds_name)
-    bins = sort_bin_files(list(ds_dir.glob("*.bin")))
+    bins = list_dataset_bins(ds_dir)
+    if not bins:
+        raise FileNotFoundError(f"Dataset '{ds_name}' has no valid .bin frames under {ds_dir}")
     pipe = ThermalAnalyticsPipeline(cfg)
 
     dts_ms: list[float] = []
@@ -264,81 +278,309 @@ def _run_dataset_pass(
     return summary, snapshots
 
 
-def main() -> None:
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    print("[bench] Running Stress Suite A/B (heuristic vs ml)...")
-    ml_stress = run_algorithm_stress_suite(seed=2026)
-    with patch("thermal_kit.analytics.pipeline.is_ml_available", return_value=False):
-        heur_stress = run_algorithm_stress_suite(seed=2026)
+def _resolve_models_dir(explicit_dir: str | Path | None = None) -> Path:
+    """Resolve ONNX model directory: explicit path > workbench artifacts > shipped ts fallback."""
+    if explicit_dir is not None:
+        resolved = Path(explicit_dir).resolve()
+        if not resolved.is_dir():
+            raise FileNotFoundError(f"Models directory not found: {resolved}")
+        return resolved
+    if (DEFAULT_MODELS_DIR / "thermal_scene_v1.onnx").is_file() and (
+        DEFAULT_MODELS_DIR / "thermal_action_v1.onnx"
+    ).is_file():
+        return DEFAULT_MODELS_DIR
+    return get_ts_root() / "src" / "thermal_kit" / "analytics" / "models"
 
+
+@contextlib.contextmanager
+def _use_models_dir(models_dir: Path) -> Iterator[None]:
+    """Temporarily point thermal_kit runtime singletons at a target candidate models dir."""
+    scene_p = Path(models_dir) / "thermal_scene_v1.onnx"
+    action_p = Path(models_dir) / "thermal_action_v1.onnx"
+    manifest_p = Path(models_dir) / "model_manifest.json"
+    ml_runtime.clear_ort_session_cache()
+    try:
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(patch.object(ml_runtime, "DEFAULT_SCENE_MODEL_PATH", scene_p))
+            stack.enter_context(patch.object(ml_runtime, "DEFAULT_ACTION_MODEL_PATH", action_p))
+            stack.enter_context(patch.object(ml_runtime, "DEFAULT_MANIFEST_PATH", manifest_p))
+            stack.enter_context(patch.object(ml_detector, "DEFAULT_SCENE_MODEL_PATH", scene_p))
+            stack.enter_context(patch.object(ml_action, "DEFAULT_ACTION_MODEL_PATH", action_p))
+            yield
+    finally:
+        ml_runtime.clear_ort_session_cache()
+
+
+def _evaluate_gates(
+    models_dir: Path,
+    heur_stress: dict[str, Any],
+    ml_stress: dict[str, Any],
+    runs: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], bool]:
+    """Compute the 5 automated release gates + Gate 6 pending human sign-off."""
+    sys_scripts = str(WORKBENCH_ROOT / "scripts")
+    if sys_scripts not in sys.path:
+        sys.path.insert(0, sys_scripts)
+    from publish_models import validate_candidate_models
+
+    # Gate 1: Export parity + size limits
+    gate1_ok = True
+    gate1_detail: dict[str, Any] = {}
+    try:
+        gate1_detail = validate_candidate_models(models_dir)
+    except Exception as exc:
+        gate1_ok = False
+        gate1_detail = {"error": str(exc)}
+
+    # Gate 2: Stress suite parity
+    h_pass = int(heur_stress.get("passed_cases") or 0)
+    m_pass = int(ml_stress.get("passed_cases") or 0)
+    gate2_ok = bool(ml_stress.get("all_passed")) and (m_pass >= h_pass)
+
+    # Gate 3: Holdout zero-shot evaluation
+    holdout_ml = [r for r in runs if r.get("is_holdout") and r.get("active_backend") == "ml"]
+    holdout_heur = {
+        r["dataset"]: r for r in runs if r.get("is_holdout") and r.get("active_backend") == "heuristic"
+    }
+    gate3_ok = len(holdout_ml) > 0
+    for mr in holdout_ml:
+        hr = holdout_heur.get(mr["dataset"], {})
+        if hr.get("confirmed_falls_total", 0) > 0 and mr.get("confirmed_falls_total", 0) < 1:
+            gate3_ok = False
+
+    # Gate 4: Latency budget across ML runs
+    ml_runs = [r for r in runs if r.get("active_backend") == "ml"]
+    max_med = max((float(r.get("median_ms", 0.0)) for r in ml_runs), default=0.0)
+    max_p95 = max((float(r.get("p95_ms", 0.0)) for r in ml_runs), default=0.0)
+    gate4_ok = bool(ml_runs) and max_med <= 25.0 and max_p95 <= 45.0
+
+    # Gate 5: Holdout dataset physical & manifest isolation
+    leakage_issues: list[str] = []
+    manifest_p = models_dir / "model_manifest.json"
+    if manifest_p.is_file():
+        mdata = json.loads(manifest_p.read_text(encoding="utf-8"))
+        for k in ("thermal_scene_v1", "thermal_action_v1"):
+            if int((mdata.get(k) or {}).get("holdout_real_leakage", 0)) != 0:
+                leakage_issues.append(f"manifest.{k}.holdout_real_leakage != 0")
+    ann_root = get_annotations_root()
+    if ann_root.is_dir():
+        for mf in ann_root.rglob("meta.json"):
+            md = json.loads(mf.read_text(encoding="utf-8"))
+            dsn = str(md.get("dataset") or md.get("dataset_name") or "")
+            if dsn and is_holdout_dataset(dsn):
+                leakage_issues.append(f"holdout scene annotation detected: {mf}")
+        act_dir = ann_root / "actions"
+        if act_dir.is_dir():
+            for af in act_dir.glob("*.json"):
+                if is_holdout_dataset(af.stem):
+                    leakage_issues.append(f"holdout action annotation detected: {af}")
+    gate5_ok = len(leakage_issues) == 0
+
+    gates = [
+        {
+            "id": "gate_1_export_parity",
+            "title": "导出体积与 ORT 推理校验",
+            "passed": gate1_ok,
+            "status": "passed" if gate1_ok else "failed",
+            "summary": "Scene <= 2MB, Action <= 0.5MB, 无 sidecar",
+            "detail": gate1_detail,
+        },
+        {
+            "id": "gate_2_stress_suite",
+            "title": "核心 LTC 算法压测集 (>= Heuristic)",
+            "passed": gate2_ok,
+            "status": "passed" if gate2_ok else "failed",
+            "summary": f"ML {m_pass}/{ml_stress.get('total_cases')} vs Heuristic {h_pass}/{heur_stress.get('total_cases')}",
+        },
+        {
+            "id": "gate_3_holdout_eval",
+            "title": "零样本留出集实测 (Fall 检出与分离)",
+            "passed": gate3_ok,
+            "status": "passed" if gate3_ok else "failed",
+            "summary": f"Holdout ML runs={len(holdout_ml)}",
+        },
+        {
+            "id": "gate_4_latency_budget",
+            "title": "推理耗时预算 (Median <= 25ms, P95 <= 45ms)",
+            "passed": gate4_ok,
+            "status": "passed" if gate4_ok else "failed",
+            "summary": f"max median={max_med:.2f}ms, max p95={max_p95:.2f}ms",
+        },
+        {
+            "id": "gate_5_holdout_isolation",
+            "title": "留出集物理隔离零泄漏校验",
+            "passed": gate5_ok,
+            "status": "passed" if gate5_ok else "failed",
+            "summary": "zero holdout leakage" if gate5_ok else "; ".join(leakage_issues),
+        },
+        {
+            "id": "gate_6_human_signoff",
+            "title": "人工抽检四列视觉图组确认",
+            "passed": False,
+            "status": "pending_human",
+            "summary": "需人工核验分离图组后解锁发布",
+        },
+    ]
+    auto_ok = all(g["passed"] for g in gates[:5])
+    return gates, auto_ok
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Benchmark heuristic vs candidate ONNX ML kernel.")
+    parser.add_argument(
+        "--models-dir",
+        type=Path,
+        default=None,
+        help="Optional candidate ONNX directory (defaults to artifacts/models when complete, else shipped ts/models).",
+    )
+    parser.add_argument(
+        "--exp-id",
+        type=str,
+        default=None,
+        help="Optional experiment ID under research/experiments/<exp-id>.",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Output directory for JSON/Markdown report and visual contact sheets.",
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> None:
+    args = parse_args(argv)
+    if args.out_dir is not None:
+        out_dir = Path(args.out_dir)
+    elif args.exp_id:
+        out_dir = get_experiments_dir() / str(args.exp_id).strip()
+    else:
+        out_dir = OUT_DIR
+    out_dir.mkdir(parents=True, exist_ok=True)
+    models_dir = _resolve_models_dir(args.models_dir)
+    print(f"[bench] Using models_dir: {models_dir}")
+
+    ds_configs = load_dataset_configs()
+    contact_sheets: list[str] = []
     runs: list[dict[str, Any]] = []
+    with _use_models_dir(models_dir):
+        print("[bench] Running Stress Suite A/B (heuristic vs ml)...")
+        ml_stress = run_algorithm_stress_suite(seed=2026)
+        with patch("thermal_kit.analytics.pipeline.is_ml_available", return_value=False):
+            heur_stress = run_algorithm_stress_suite(seed=2026)
 
-    # 1. ASH01202_20261216_1011_1031 (top_down)
-    cfg_1011 = REAL_CANONICAL_CONFIGS["ASH01202_20261216_1011_1031"]
-    cap_1011 = {120, 1200, 3800, 8200}
-    for bk in ("heuristic", "ml"):
-        print(f"[bench] Running 1011_1031 ({bk})...")
-        s, snaps = _run_dataset_pass(
-            "ASH01202_20261216_1011_1031",
-            cfg_1011.updated({"perception_backend": bk}),
-            capture_frames=cap_1011 if bk == "ml" else None,
+        # 1. ASH01202_20261216_1011_1031 (top_down)
+        cfg_1011 = (
+            analytics_config_from_entry(ds_configs["ASH01202_20261216_1011_1031"])
+            if "ASH01202_20261216_1011_1031" in ds_configs
+            else REAL_CANONICAL_CONFIGS["ASH01202_20261216_1011_1031"]
         )
-        runs.append(s)
-        if bk == "ml":
-            _render_contact_sheet(
-                snaps[:4],
-                OUT_DIR / "separation_contact_sheet_1011_topdown.png",
-                "ASH01202_20261216_1011_1031 (top_down canonical polygon) - ML Separation",
+        cap_1011 = {120, 1200, 3800, 8200}
+        for bk in ("heuristic", "ml"):
+            print(f"[bench] Running 1011_1031 ({bk})...")
+            s, snaps = _run_dataset_pass(
+                "ASH01202_20261216_1011_1031",
+                cfg_1011.updated({"perception_backend": bk}),
+                capture_frames=cap_1011 if bk == "ml" else None,
             )
+            s["is_holdout"] = False
+            runs.append(s)
+            if bk == "ml":
+                sheet_name = "separation_contact_sheet_1011_topdown.png"
+                _render_contact_sheet(
+                    snaps[:4],
+                    out_dir / sheet_name,
+                    "ASH01202_20261216_1011_1031 (top_down canonical polygon) - ML Separation",
+                )
+                if (out_dir / sheet_name).is_file():
+                    contact_sheets.append(sheet_name)
 
-    # 2. ASH01202_20261216_135110 (side_angled fixed + portable_ir_service zero-ROI)
-    cfg_1351 = REAL_CANONICAL_CONFIGS["ASH01202_20261216_135110"]
-    cap_1351 = {20, 180, 360, 540}
-    for bk in ("heuristic", "ml"):
-        print(f"[bench] Running 135110 fixed ({bk})...")
-        s, _ = _run_dataset_pass("ASH01202_20261216_135110", cfg_1351.updated({"perception_backend": bk}))
-        runs.append(s)
-
-    print("[bench] Running 135110 portable_ir_service (bed_roi=None, ml)...")
-    cfg_port = AnalyticsConfig(
-        mount_mode="side_angled",
-        bed_roi=None,
-        device_profile="portable_ir_service",
-        perception_backend="ml",
-    )
-    s_port, snaps_port = _run_dataset_pass(
-        "ASH01202_20261216_135110",
-        cfg_port,
-        capture_frames=cap_1351,
-    )
-    runs.append(s_port)
-    _render_contact_sheet(
-        snaps_port[:4],
-        OUT_DIR / "separation_contact_sheet_135110_portable.png",
-        "ASH01202_20261216_135110 (portable_ir_service, bed_roi=None) - ML Zero-ROI Separation",
-    )
-
-    # 3. STRICT ZERO-SHOT HOLDOUT: ASH01202_20261216_135208 (4,281 frames, fall at 13:58:03~13:58:23)
-    cfg_1352 = REAL_CANONICAL_CONFIGS["ASH01202_20261216_135208"]
-    cap_1352 = {300, 1500}
-    for bk in ("heuristic", "ml"):
-        print(f"[bench] Running HOLDOUT 135208 ({bk})...")
-        s, snaps_hold = _run_dataset_pass(
-            "ASH01202_20261216_135208",
-            cfg_1352.updated({"perception_backend": bk}),
-            capture_frames=cap_1352 if bk == "ml" else None,
-            capture_fall_window=("13:58:03", "13:58:25") if bk == "ml" else None,
+        # 2. ASH01202_20261216_135110 (side_angled fixed + portable_ir_service zero-ROI)
+        cfg_1351 = (
+            analytics_config_from_entry(ds_configs["ASH01202_20261216_135110"])
+            if "ASH01202_20261216_135110" in ds_configs
+            else REAL_CANONICAL_CONFIGS["ASH01202_20261216_135110"]
         )
-        runs.append(s)
-        if bk == "ml":
-            _render_contact_sheet(
-                snaps_hold[:4],
-                OUT_DIR / "separation_contact_sheet_135208_holdout_fall.png",
-                "ASH01202_20261216_135208 (ZERO-SHOT HOLDOUT, side_angled) - ML Fall & Bed Separation",
-            )
+        cap_1351 = {20, 180, 360, 540}
+        for bk in ("heuristic", "ml"):
+            print(f"[bench] Running 135110 fixed ({bk})...")
+            s, _ = _run_dataset_pass("ASH01202_20261216_135110", cfg_1351.updated({"perception_backend": bk}))
+            s["is_holdout"] = False
+            runs.append(s)
 
-    summary = {
+        print("[bench] Running 135110 portable_ir_service (bed_roi=None, ml)...")
+        cfg_port = AnalyticsConfig(
+            mount_mode="side_angled",
+            bed_roi=None,
+            device_profile="portable_ir_service",
+            perception_backend="ml",
+        )
+        s_port, snaps_port = _run_dataset_pass(
+            "ASH01202_20261216_135110",
+            cfg_port,
+            capture_frames=cap_1351,
+        )
+        s_port["is_holdout"] = False
+        runs.append(s_port)
+        sheet_port = "separation_contact_sheet_135110_portable.png"
+        _render_contact_sheet(
+            snaps_port[:4],
+            out_dir / sheet_port,
+            "ASH01202_20261216_135110 (portable_ir_service, bed_roi=None) - ML Zero-ROI Separation",
+        )
+        if (out_dir / sheet_port).is_file():
+            contact_sheets.append(sheet_port)
+
+        # 3. Auto-discover ALL zero-shot holdout datasets under datasets/holdout_eval/
+        holdout_base = get_research_root() / "datasets" / "holdout_eval"
+        holdout_names: list[str] = []
+        if holdout_base.is_dir():
+            for hd in sorted(holdout_base.iterdir(), key=lambda p: p.name):
+                if hd.is_dir() and list_dataset_bins(hd):
+                    holdout_names.append(hd.name)
+        if not holdout_names:
+            holdout_names = ["ASH01202_20261216_135208"]
+
+        for hd_name in holdout_names:
+            cfg_hd = (
+                REAL_CANONICAL_CONFIGS[hd_name]
+                if hd_name in REAL_CANONICAL_CONFIGS
+                else (
+                    analytics_config_from_entry(ds_configs[hd_name])
+                    if hd_name in ds_configs
+                    else AnalyticsConfig(mount_mode="side_angled", device_profile="fixed_dual_modal", bed_roi=None)
+                )
+            )
+            cap_hd = {300, 1500} if "135208" in hd_name else {60, 240, 480}
+            fall_win = ("13:58:03", "13:58:25") if "135208" in hd_name else None
+            for bk in ("heuristic", "ml"):
+                print(f"[bench] Running HOLDOUT {hd_name} ({bk})...")
+                s, snaps_hold = _run_dataset_pass(
+                    hd_name,
+                    cfg_hd.updated({"perception_backend": bk}),
+                    capture_frames=cap_hd if bk == "ml" else None,
+                    capture_fall_window=fall_win if bk == "ml" else None,
+                )
+                s["is_holdout"] = True
+                runs.append(s)
+                if bk == "ml":
+                    sheet_hd = f"separation_contact_sheet_{hd_name}_holdout.png"
+                    _render_contact_sheet(
+                        snaps_hold[:4],
+                        out_dir / sheet_hd,
+                        f"{hd_name} (ZERO-SHOT HOLDOUT) - ML Fall & Bed Separation",
+                    )
+                    if (out_dir / sheet_hd).is_file():
+                        contact_sheets.append(sheet_hd)
+
+    gates, auto_gates_passed = _evaluate_gates(models_dir, heur_stress, ml_stress, runs)
+    eval_report = {
+        "exp_id": args.exp_id or out_dir.name,
         "generated_at_utc": datetime.now(timezone.utc).isoformat(),
+        "models_dir": str(models_dir),
+        "auto_gates_passed": auto_gates_passed,
+        "gates": gates,
+        "contact_sheets": contact_sheets,
         "stress_suite": {
             "heuristic": {
                 "all_passed": bool(heur_stress.get("all_passed")),
@@ -353,7 +595,17 @@ def main() -> None:
         },
         "dataset_runs": runs,
     }
-    (OUT_DIR / "benchmark_summary.json").write_text(
+    (out_dir / "eval_report.json").write_text(
+        json.dumps(eval_report, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+    summary = {
+        "generated_at_utc": eval_report["generated_at_utc"],
+        "models_dir": str(models_dir),
+        "stress_suite": eval_report["stress_suite"],
+        "dataset_runs": runs,
+    }
+    (out_dir / "benchmark_summary.json").write_text(
         json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
     )
 
@@ -361,6 +613,7 @@ def main() -> None:
         "# MI1602 Lightweight ML Kernel v1 — Heuristic vs ML A/B Benchmark",
         "",
         f"Generated: `{summary['generated_at_utc']}`",
+        f"Models dir: `{models_dir}`",
         "",
         "## 1. Deterministic Algorithm Stress Suite (`run_algorithm_stress_suite`)",
         "",
@@ -397,8 +650,8 @@ def main() -> None:
             "",
         ]
     )
-    (OUT_DIR / "ml_kernel_v1_ab_benchmark.md").write_text("\n".join(lines), encoding="utf-8")
-    print("[bench] Saved report to", OUT_DIR)
+    (out_dir / "ml_kernel_v1_ab_benchmark.md").write_text("\n".join(lines), encoding="utf-8")
+    print("[bench] Saved report to", out_dir)
 
 
 if __name__ == "__main__":

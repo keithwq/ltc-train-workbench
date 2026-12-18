@@ -28,7 +28,11 @@ ensure_thermal_kit_on_path()
 
 from ml_train.export_prelabels import load_manual_annotations
 from ml_train.models_torch import ThermalSceneNet
-from ml_train.real_pseudo_labels import extract_real_scene_samples
+from ml_train.real_pseudo_labels import (
+    HOLDOUT_DATASETS,
+    build_keypoint_targets_from_instances,
+    extract_real_scene_samples,
+)
 from ml_train.synth_generator import (
     _encode_targets,
     _render_person,
@@ -360,33 +364,48 @@ def main() -> None:
     val_samples.extend(real_val)
 
     if args.real_annotations is not None and args.real_annotations.is_dir():
-        manual = load_manual_annotations(args.real_annotations)
-        print(f"[scene] Loaded {len(manual)} manually verified samples (fine-tune mode)")
-        # Synthesize zero-history feature packet for standalone PNG annotations via minimal extraction
+        manual = load_manual_annotations(args.real_annotations, require_verified=True)
+        if not manual:
+            manual = load_manual_annotations(args.real_annotations, require_verified=False)
+        npz_count = sum(1 for m in manual if m.get("x") is not None)
+        kp_count = 0
+        print(f"[scene] Loaded {len(manual)} manual samples (6ch features.npz={npz_count})")
         ext_tmp = ThermalFeatureExtractor(AnalyticsConfig())
         for m in manual:
             meta = m["meta"]
-            raw_vis_p = m["sample_dir"] / "raw_vis.png"
-            if not raw_vis_p.is_file():
-                continue
-            from PIL import Image
-
-            gray = np.asarray(Image.open(raw_vis_p).convert("L"), dtype=np.float32) / 255.0
-            lo_c = float(meta.get("lo_c", 14.0))
-            hi_c = float(meta.get("hi_c", 34.0))
-            pseudo_t = lo_c + gray * max(4.0, hi_c - lo_c)
-            ext_tmp.reset()
-            pkt = ext_tmp.extract(pseudo_t, dt_s=0.2)
             sem = m["sem_mask"]
+            x_tensor = m.get("x")
+            if x_tensor is None:
+                raw_vis_p = m["sample_dir"] / "raw_vis.png"
+                if not raw_vis_p.is_file():
+                    continue
+                from PIL import Image
+
+                gray = np.asarray(Image.open(raw_vis_p).convert("L"), dtype=np.float32) / 255.0
+                lo_c = float(meta.get("lo_c", 14.0))
+                hi_c = float(meta.get("hi_c", 34.0))
+                pseudo_t = lo_c + gray * max(4.0, hi_c - lo_c)
+                ext_tmp.reset()
+                x_tensor = ext_tmp.extract(pseudo_t, dt_s=0.2).tensor.copy()
+            else:
+                x_tensor = np.asarray(x_tensor, dtype=np.float32).copy()
+
+            center_hm, offset_map, offset_weight, kp_weight = build_keypoint_targets_from_instances(
+                sem,
+                meta.get("instances") or [],
+            )
+            if kp_weight > 0.0:
+                kp_count += 1
             sample = {
-                "x": pkt.tensor.copy(),
+                "x": x_tensor,
                 "sem_mask": sem,
-                "center_hm": np.zeros((2, HEIGHT // 2, WIDTH // 2), dtype=np.float32),
-                "offset_map": np.zeros((2, HEIGHT // 2, WIDTH // 2), dtype=np.float32),
-                "offset_weight": np.zeros((HEIGHT // 2, WIDTH // 2), dtype=np.float32),
-                "kp_weight": 0.0,  # Never supervise keypoint heads with dummy zeros on mask-only edits
+                "center_hm": center_hm,
+                "offset_map": offset_map,
+                "offset_weight": offset_weight,
+                "kp_weight": kp_weight,
             }
             train_samples.extend([sample, sample, sample])
+        print(f"[scene] Manual keypoint-supervised samples={kp_count}/{len(manual)}")
 
     print(f"[scene] Total samples: train={len(train_samples)}, val={len(val_samples)}")
     train_ds = SceneDataset(train_samples, augment=True, bed_prior_dropout=0.5, seed=args.seed + 1)
@@ -460,6 +479,14 @@ def main() -> None:
     if size_mb > 2.0:
         raise RuntimeError(f"Scene model exceeds 2.0 MB limit: {size_mb:.3f} MB")
 
+    holdout_eval_dir = get_research_root() / "datasets" / "holdout_eval"
+    holdout_names = set(HOLDOUT_DATASETS)
+    if holdout_eval_dir.is_dir():
+        holdout_names.update(p.name for p in holdout_eval_dir.iterdir() if p.is_dir())
+    real_train_names = sorted(
+        {str(s["dataset_name"]) for s in (real_train + real_val) if s.get("dataset_name")}
+    )
+
     _update_manifest(
         args.manifest,
         "thermal_scene_v1",
@@ -471,8 +498,8 @@ def main() -> None:
             "max_abs_diff": float(max_diff),
             "cpu_1t_median_ms": round(median_ms, 2),
             "val_metrics": best_metrics,
-            "holdout_excluded": ["ASH01202_20261216_135208"],
-            "real_train_datasets": ["ASH01202_20261216_1011_1031", "ASH01202_20261216_135110"],
+            "holdout_excluded": sorted(holdout_names),
+            "real_train_datasets": real_train_names,
             "train_seconds": round(time.perf_counter() - t_start, 1),
         },
     )

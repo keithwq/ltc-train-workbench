@@ -54,8 +54,9 @@ def save_annotation_sample(
     raw_temp_c: np.ndarray,
     sem_mask: np.ndarray,
     meta: dict[str, Any],
+    features_6ch: np.ndarray | None = None,
 ) -> Path:
-    """Save raw_vis.png, mask.png (uint8 labels 0/1/2), overlay_preview.png, and meta.json."""
+    """Save raw_vis.png, mask.png (uint8 labels 0/1/2), overlay_preview.png, optional features.npz, and meta.json."""
     sample_dir = Path(sample_dir)
     sample_dir.mkdir(parents=True, exist_ok=True)
 
@@ -66,6 +67,15 @@ def save_annotation_sample(
     Image.fromarray(raw_u8, mode="L").save(sample_dir / "raw_vis.png")
     Image.fromarray(mask_u8, mode="L").save(sample_dir / "mask.png")
     Image.fromarray(overlay_rgb, mode="RGB").save(sample_dir / "overlay_preview.png")
+
+    if features_6ch is not None:
+        arr6 = np.asarray(features_6ch, dtype=np.float32)
+        if arr6.shape == (6, HEIGHT, WIDTH):
+            np.savez_compressed(
+                sample_dir / "features.npz",
+                x=arr6,
+                temp_c=np.asarray(raw_temp_c, dtype=np.float16).reshape(HEIGHT, WIDTH),
+            )
 
     meta_out = dict(meta)
     meta_out.setdefault("width", WIDTH)
@@ -107,26 +117,38 @@ def export_prelabel_pack(
             "mount_mode": str(s["mount_mode"]),
             "frame_idx": fidx,
         }
-        save_annotation_sample(sdir, s["raw_temp_c"], s["sem_mask"], meta)
+        save_annotation_sample(
+            sdir,
+            s["raw_temp_c"],
+            s["sem_mask"],
+            meta,
+            features_6ch=s.get("x"),
+        )
         out_paths.append(sdir)
     return out_paths
 
 
-def load_manual_annotations(root: Path) -> list[dict[str, Any]]:
-    """Load manually verified (raw_vis/mask.png + meta.json) packs for fine-tuning."""
+def load_manual_annotations(root: Path, *, require_verified: bool = False) -> list[dict[str, Any]]:
+    """Load scene annotations recursively (with optional 6-ch features.npz and keypoints)."""
     root = Path(root)
     if not root.is_dir():
         return []
     loaded: list[dict[str, Any]] = []
-    for sub in sorted(root.iterdir()):
-        if not sub.is_dir():
+    seen: set[Path] = set()
+    for meta_path in sorted(root.rglob("meta.json")):
+        sub = meta_path.parent.resolve()
+        if sub in seen:
+            continue
+        if "actions" in sub.parts:
             continue
         mask_path = sub / "mask.png"
-        meta_path = sub / "meta.json"
-        if not mask_path.is_file() or not meta_path.is_file():
+        if not mask_path.is_file():
             continue
+        seen.add(sub)
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        ds_name = str(meta.get("dataset_name", sub.name))
+        if require_verified and meta.get("verified") is not True:
+            continue
+        ds_name = str(meta.get("dataset") or meta.get("dataset_name") or sub.parent.name)
         if is_holdout_dataset(ds_name):
             raise ValueError(f"Holdout dataset annotation forbidden: {ds_name}")
 
@@ -136,10 +158,21 @@ def load_manual_annotations(root: Path) -> list[dict[str, Any]]:
         if not set(np.unique(mask_arr)).issubset({0, 1, 2}):
             raise ValueError(f"Mask labels must be subset of {{0,1,2}} in {mask_path}")
 
+        features_6ch: np.ndarray | None = None
+        npz_path = sub / "features.npz"
+        if npz_path.is_file():
+            with np.load(npz_path) as data:
+                if "x" in data:
+                    arr = np.asarray(data["x"], dtype=np.float32)
+                    if arr.shape == (6, HEIGHT, WIDTH):
+                        features_6ch = arr.copy()
+
         loaded.append(
             {
                 "sample_dir": sub,
+                "dataset_name": ds_name,
                 "sem_mask": mask_arr.astype(np.int64),
+                "x": features_6ch,
                 "meta": meta,
             }
         )

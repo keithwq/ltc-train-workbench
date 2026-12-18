@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MI1602 训练与标注工作台 (:8769)</title>
+  <link rel="stylesheet" href="static/styles.css?v=20261218a" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-dot"></div>
+      <div>
+        <h1>MI1602 轻量模型训练与标注工作台</h1>
+        <p class="subtitle">仅本地回环访问 127.0.0.1:8769 · 严格隔离 holdout_eval 留出测试集</p>
+      </div>
+    </div>
+    <div class="status-pills" id="overview-pills">
+      <span class="pill" id="pill-datasets">数据集加载中...</span>
+      <span class="pill" id="pill-scene">场景标注: -</span>
+      <span class="pill" id="pill-action">动作标注: -</span>
+      <span class="pill" id="pill-job">空闲</span>
+    </div>
+  </header>
+
+  <nav class="tabbar" role="tablist">
+    <button class="tab-btn active" data-tab="datasets">1. 数据集与床区 (BedROI)</button>
+    <button class="tab-btn" data-tab="scene">2. 场景分割与双人头肩</button>
+    <button class="tab-btn" data-tab="action">3. 动作时序与边角 SOP</button>
+    <button class="tab-btn" data-tab="train">4. 训练控制台</button>
+    <button class="tab-btn" data-tab="eval">5. A/B 评测与门禁发布</button>
+  </nav>
+
+  <div id="toast-bar" class="toast hidden"></div>
+
+  <main class="workspace">
+    <!-- TAB 1: DATASETS & BED ROI -->
+    <section id="tab-datasets" class="tab-panel active">
+      <div class="two-col">
+        <aside class="card sidebar-card">
+          <div class="card-head">
+            <h2>数据集目录</h2>
+            <button class="btn btn-sm" id="btn-refresh-datasets">刷新</button>
+          </div>
+          <div id="dataset-list" class="list-scroll"></div>
+          <div class="divider"></div>
+          <h3>配置参数 (<span id="cfg-ds-name">未选择</span>)</h3>
+          <div id="holdout-banner" class="alert-holdout hidden">
+            留出测试集 (holdout_eval) 只读隔离：禁止保存床区配置、禁止抽帧标注或加入训练。
+          </div>
+          <div class="form-grid">
+            <label>安装角度 (mount_mode)
+              <select id="cfg-mount-mode">
+                <option value="top_down">top_down (顶装俯视)</option>
+                <option value="side_angled">side_angled (侧装斜视)</option>
+              </select>
+            </label>
+            <label>硬件形态 (device_profile)
+              <select id="cfg-device-profile">
+                <option value="fixed_dual_modal">fixed_dual_modal (固定双模款)</option>
+                <option value="portable_ir_service">portable_ir_service (便携无床区款)</option>
+              </select>
+            </label>
+            <label class="inline-check">
+              <input type="checkbox" id="cfg-roi-enabled" checked />
+              启用 BedROI 床区先验 (Portable 款请关闭)
+            </label>
+            <label>床区像素坐标 (160x120)
+              <input type="text" id="cfg-roi-summary" readonly />
+            </label>
+            <label>备注
+              <input type="text" id="cfg-notes" placeholder="机位高度、角度、遮挡说明" />
+            </label>
+          </div>
+          <div class="btn-row">
+            <button class="btn btn-primary" id="btn-save-config">保存数据集配置</button>
+            <button class="btn" id="btn-clear-roi-poly">清空多边形点</button>
+          </div>
+          <div class="divider"></div>
+          <div class="btn-row">
+            <input type="number" id="extract-count" value="30" min="5" max="150" class="input-xs" title="抽取帧数" />
+            <button class="btn btn-accent" id="btn-extract-keyframes">抽取 6ch 关键帧去标注</button>
+          </div>
+        </aside>
+
+        <div class="card stage-card">
+          <div class="card-head">
+            <h2>热像预览与床区标定 (4x 像素对齐: 160x120 -> 640x480)</h2>
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btn-roi-mode-rect">矩形框选模式</button>
+              <button class="btn btn-sm" id="btn-roi-mode-poly">多边形点选模式</button>
+              <button class="btn btn-sm" id="btn-inspect-health">体检 (CRC/噪点)</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="ds-canvas" width="640" height="480"></canvas>
+          </div>
+          <div class="scrubber-row">
+            <button class="btn btn-sm" id="ds-prev-frame">-10</button>
+            <input type="range" id="ds-frame-slider" min="0" max="0" value="0" />
+            <button class="btn btn-sm" id="ds-next-frame">+10</button>
+            <span class="mono" id="ds-frame-info">帧 0 / 0</span>
+          </div>
+          <div id="ds-health-box" class="health-box mono">点击「体检 (CRC/噪点)」扫描帧完整性与热像底噪</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: SCENE SEGMENTATION & KEYPOINTS -->
+    <section id="tab-scene" class="tab-panel">
+      <div class="two-col">
+        <aside class="card sidebar-card">
+          <div class="card-head">
+            <h2>场景样本队列</h2>
+            <button class="btn btn-sm" id="btn-refresh-scene">刷新</button>
+          </div>
+          <div class="form-row">
+            <select id="scene-filter-ds"><option value="">全部训练集</option></select>
+            <select id="scene-filter-status">
+              <option value="">全部状态</option>
+              <option value="prelabel">待核验</option>
+              <option value="annotated">已核验</option>
+            </select>
+          </div>
+          <div id="scene-sample-list" class="list-scroll tall"></div>
+        </aside>
+
+        <div class="card stage-card">
+          <div class="card-head">
+            <div>
+              <h2 id="scene-current-title">场景标注画布</h2>
+              <p class="muted" id="scene-current-meta">请选择左侧样本，支持 6-ch features.npz 与双人头肩点</p>
+            </div>
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btn-scene-undo">撤销 Ctrl+Z</button>
+              <button class="btn btn-sm" id="btn-scene-clear-inst">清空头肩点</button>
+              <button class="btn btn-primary" id="btn-scene-save">保存并核验 Ctrl+S</button>
+              <button class="btn btn-sm" id="btn-scene-next">下一张待核验 N</button>
+            </div>
+          </div>
+
+          <div class="toolbar">
+            <div class="tool-group">
+              <span class="tool-lbl">语义类别:</span>
+              <button class="btn btn-sm cls-btn" data-cls="0">0 背景 [1]</button>
+              <button class="btn btn-sm cls-btn active" data-cls="1">1 床铺(蓝) [2]</button>
+              <button class="btn btn-sm cls-btn" data-cls="2">2 人体(橙) [3]</button>
+            </div>
+            <div class="tool-group">
+              <span class="tool-lbl">工具:</span>
+              <button class="btn btn-sm tool-btn active" data-tool="brush">画笔 [B]</button>
+              <button class="btn btn-sm tool-btn" data-tool="poly">多边形 [P]</button>
+              <button class="btn btn-sm tool-btn" data-tool="rect">矩形 [R]</button>
+              <button class="btn btn-sm tool-btn" data-tool="p1_c">P1中心 [4]</button>
+              <button class="btn btn-sm tool-btn" data-tool="p1_h">P1头部 [5]</button>
+              <button class="btn btn-sm tool-btn" data-tool="p2_c">P2中心 [6]</button>
+              <button class="btn btn-sm tool-btn" data-tool="p2_h">P2头部 [7]</button>
+            </div>
+            <div class="tool-group">
+              <label>笔刷 <input type="range" id="scene-brush-size" min="1" max="12" value="4" /> <span id="scene-brush-val" class="mono">4</span>px</label>
+              <label>透明度 <input type="range" id="scene-alpha" min="10" max="90" value="50" /></label>
+            </div>
+          </div>
+
+          <div class="canvas-stack" id="scene-canvas-stack">
+            <canvas id="scene-bg-canvas" width="640" height="480"></canvas>
+            <canvas id="scene-mask-canvas" width="640" height="480"></canvas>
+            <canvas id="scene-ui-canvas" width="640" height="480"></canvas>
+          </div>
+          <div class="hint-bar mono" id="scene-inst-summary">
+            双人实例: 暂无 | 多边形闭合: 双击或按 Enter | 快捷键: [1/2/3]选类 [B/P/R]工具 [4-7]头肩点
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: ACTION TIMELINE & SOP CHECKLIST -->
+    <section id="tab-action" class="tab-panel">
+      <div class="two-col">
+        <aside class="card sidebar-card">
+          <div class="card-head">
+            <h2>动作时序标注</h2>
+            <button class="btn btn-sm" id="btn-scan-tracks">扫描追踪 ID</button>
+          </div>
+          <label>选择训练集
+            <select id="action-ds-select"></select>
+          </label>
+          <div id="action-tracks-box" class="mono muted-box">未扫描追踪列表（默认 track_id=1，或填 0 匹配单人全局）</div>
+
+          <div class="divider"></div>
+          <h3>添加姿态区间 (Posture Segment)</h3>
+          <div class="form-grid">
+            <label>Track ID (0=通用单人) <input type="number" id="act-seg-tid" value="1" min="0" /></label>
+            <div class="btn-row">
+              <label class="grow">起始帧 <input type="number" id="act-seg-start" value="0" min="0" /></label>
+              <button class="btn btn-sm" id="btn-mark-seg-start">用当前帧</button>
+            </div>
+            <div class="btn-row">
+              <label class="grow">结束帧 <input type="number" id="act-seg-end" value="30" min="0" /></label>
+              <button class="btn btn-sm" id="btn-mark-seg-end">用当前帧</button>
+            </div>
+            <label>姿态类别
+              <select id="act-seg-label">
+                <option value="STANDING">STANDING (站立/走动)</option>
+                <option value="SITTING">SITTING (坐起/床边久坐)</option>
+                <option value="LYING_IN_BED">LYING_IN_BED (卧床/入睡)</option>
+                <option value="LYING_FLOOR">LYING_FLOOR (倒地卧地)</option>
+              </select>
+            </label>
+            <button class="btn btn-sm btn-primary" id="btn-add-segment">添加姿态区间</button>
+          </div>
+
+          <div class="divider"></div>
+          <h3>添加瞬时事件点 (Event Marker)</h3>
+          <div class="form-grid">
+            <label>事件类型
+              <select id="act-ev-type">
+                <option value="fall_impact">fall_impact (快速摔倒冲击)</option>
+                <option value="fall_down">fall_down (滑坐/确认倒地)</option>
+                <option value="bed_care">bed_care (双人床边照护-非跌倒)</option>
+              </select>
+            </label>
+            <div class="btn-row">
+              <label class="grow">帧号 <input type="number" id="act-ev-frame" value="0" min="0" /></label>
+              <label>窗口± <input type="number" id="act-ev-rad" value="8" min="2" max="25" class="input-xs" /></label>
+            </div>
+            <button class="btn btn-sm btn-accent" id="btn-add-event">在当前帧打事件标记</button>
+          </div>
+
+          <div class="divider"></div>
+          <h3>实拍边角动作 Checklist</h3>
+          <div id="sop-checklist-box" class="checklist"></div>
+          <button class="btn btn-primary full-w" id="btn-save-action">保存动作标注 JSON</button>
+        </aside>
+
+        <div class="card stage-card">
+          <div class="card-head">
+            <h2>帧播放器与时间轴</h2>
+            <div class="btn-row">
+              <button class="btn btn-sm" id="btn-act-play">播放 / 暂停</button>
+              <button class="btn btn-sm" id="btn-act-step-back">-5帧</button>
+              <button class="btn btn-sm" id="btn-act-step-fwd">+5帧</button>
+            </div>
+          </div>
+          <div class="canvas-wrap">
+            <canvas id="action-canvas" width="640" height="480"></canvas>
+          </div>
+          <div class="scrubber-row">
+            <input type="range" id="action-frame-slider" min="0" max="0" value="0" />
+            <span class="mono" id="action-frame-info">帧 0 / 0</span>
+          </div>
+          <div class="timeline-visual" id="action-timeline-bar"></div>
+          <div class="split-lists">
+            <div>
+              <h4>已标定姿态区间</h4>
+              <div id="action-segments-list" class="list-scroll short"></div>
+            </div>
+            <div>
+              <h4>已标定事件锚点</h4>
+              <div id="action-events-list" class="list-scroll short"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: TRAINING CONSOLE -->
+    <section id="tab-train" class="tab-panel">
+      <div class="cards-grid">
+        <div class="card">
+          <h3>1. 批量抽取关键帧 (Prelabels + features.npz)</h3>
+          <p class="muted">从非留出训练集导出 6 通道时序张量，供场景画布审核。</p>
+          <label>最大抽帧数 <input type="number" id="job-extract-max" value="80" min="10" max="400" /></label>
+          <button class="btn btn-primary" id="btn-job-extract">启动抽帧任务</button>
+        </div>
+        <div class="card">
+          <h3>2. 训练 ThermalSceneNet (场景分割+头肩)</h3>
+          <p class="muted">使用 6 通道 features.npz + Voronoi 偏移 + 合成增强，导出至 candidate_models。</p>
+          <div class="form-row">
+            <label>Epochs <input type="number" id="job-scene-ep" value="25" min="5" max="120" /></label>
+            <label>Batch <input type="number" id="job-scene-bs" value="16" min="4" max="64" /></label>
+          </div>
+          <label class="inline-check"><input type="checkbox" id="job-scene-use-manual" checked /> 加载人工场景标注 (6ch features.npz)</label>
+          <button class="btn btn-primary" id="btn-job-scene">训练 SceneNet</button>
+        </div>
+        <div class="card">
+          <h3>3. 训练 ThermalActionNet (16x18 时序动作)</h3>
+          <p class="muted">混合合成序列与真实动作时间轴标注 (3x 过采样)。</p>
+          <div class="form-row">
+            <label>Epochs <input type="number" id="job-action-ep" value="35" min="5" max="120" /></label>
+            <label>Batch <input type="number" id="job-action-bs" value="64" min="16" max="256" /></label>
+          </div>
+          <label class="inline-check"><input type="checkbox" id="job-action-use-real" checked /> 混合真实动作时间轴标注</label>
+          <button class="btn btn-primary" id="btn-job-action">训练 ActionNet</button>
+        </div>
+        <div class="card">
+          <h3>4. 运行 6 门禁 A/B 评测 (含全部留出集)</h3>
+          <p class="muted">对比 Heuristic vs Candidate ONNX，产出 eval_report.json 与 4 列分离图组。</p>
+          <label>实验 ID (留空自动时间戳) <input type="text" id="job-bench-exp" placeholder="exp_custom_v1" /></label>
+          <label>模型目录
+            <select id="job-bench-src">
+              <option value="auto">自动 (优先 candidate_models)</option>
+              <option value="candidate">仅 candidate_models</option>
+              <option value="shipped">当前已发布 code/ts 模型</option>
+            </select>
+          </label>
+          <button class="btn btn-accent" id="btn-job-bench">启动 A/B 全量评测</button>
+        </div>
+      </div>
+
+      <div class="two-col mt">
+        <aside class="card sidebar-card">
+          <div class="card-head">
+            <h2>任务队列与历史</h2>
+            <button class="btn btn-sm" id="btn-refresh-jobs">刷新</button>
+          </div>
+          <div id="jobs-list" class="list-scroll"></div>
+        </aside>
+        <div class="card stage-card">
+          <div class="card-head">
+            <h2 id="job-log-title">实时运行日志</h2>
+            <button class="btn btn-sm btn-danger" id="btn-cancel-job">终止当前任务</button>
+          </div>
+          <pre id="job-log-view" class="log-console">暂无任务日志...</pre>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: EVALUATION & GATED PUBLISH -->
+    <section id="tab-eval" class="tab-panel">
+      <div class="card">
+        <div class="card-head">
+          <div class="btn-row">
+            <h2>A/B 评测门禁与发布决策</h2>
+            <select id="eval-exp-select"></select>
+            <button class="btn btn-sm" id="btn-refresh-eval">刷新实验</button>
+          </div>
+          <div class="btn-row">
+            <label class="inline-check">
+              <input type="checkbox" id="eval-human-confirm" />
+              我已目视核验下方四列分离图组与留出集跌倒检出 (Gate 6 人工签字)
+            </label>
+            <button class="btn btn-sm" id="btn-signoff-only">仅保存签字</button>
+            <button class="btn btn-accent" id="btn-publish-models" disabled>发布候选 ONNX 至 ts 与 sanjia</button>
+          </div>
+        </div>
+
+        <div id="gates-grid" class="gates-grid"></div>
+        <div class="divider"></div>
+        <h3>真实数据集 A/B 实测指标 (含零样本 Holdout)</h3>
+        <div class="table-wrap">
+          <table class="data-table" id="eval-metrics-table">
+            <thead>
+              <tr>
+                <th>数据集</th>
+                <th>安装模式 / 形态</th>
+                <th>引擎</th>
+                <th>帧数</th>
+                <th>Median ms</th>
+                <th>P95 ms</th>
+                <th>确认跌倒</th>
+                <th>在床占比</th>
+                <th>平均床像素</th>
+                <th>留出隔离</th>
+              </tr>
+            </thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <div class="divider"></div>
+        <h3>4 列人物/床铺分离视觉对比图组</h3>
+        <div id="eval-gallery" class="gallery-grid"></div>
+      </div>
+    </section>
+  </main>
+
+  <script src="static/app.js?v=20261218a"></script>
+</body>
+</html>

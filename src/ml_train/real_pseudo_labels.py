@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 from typing import Any
@@ -12,7 +13,7 @@ _WB_SRC = Path(__file__).resolve().parents[1]
 if str(_WB_SRC) not in sys.path:
     sys.path.insert(0, str(_WB_SRC))
 
-from ml_train.paths import ensure_thermal_kit_on_path
+from ml_train.paths import ensure_thermal_kit_on_path, get_research_root
 
 ensure_thermal_kit_on_path()
 
@@ -56,10 +57,73 @@ _FULL_X_AT_HALF = _HX_GRID * 2.0 + 0.5
 _FULL_Y_AT_HALF = _HY_GRID * 2.0 + 0.5
 
 
-def is_holdout_dataset(name: str) -> bool:
-    """Return True if a dataset name is in the strict zero-shot holdout set."""
+def is_holdout_dataset(name: str, research_root: Path | None = None) -> bool:
+    """Return True if a dataset name belongs to the strict zero-shot holdout set."""
     norm = Path(name).name.strip()
-    return norm in HOLDOUT_DATASETS or "135208" in norm
+    if not norm:
+        return False
+    if norm in HOLDOUT_DATASETS or "135208" in norm:
+        return True
+    root = get_research_root() if research_root is None else Path(research_root)
+    holdout_dir = root / "datasets" / "holdout_eval"
+    return (holdout_dir / norm).exists()
+
+
+def _infer_dataset_defaults(ds_name: str) -> tuple[str, str]:
+    lower = ds_name.lower()
+    mount_mode = "top_down" if ("top_down" in lower or "topdown" in lower) else "side_angled"
+    device_profile = "portable_ir_service" if "portable" in lower else "fixed_dual_modal"
+    return mount_mode, device_profile
+
+
+def _resolve_dataset_config(ds_name: str, ds_dir: Path, research_root: Path | None = None) -> AnalyticsConfig:
+    """Resolve AnalyticsConfig from dataset_configs.json, canonical configs, or session metadata."""
+    from ml_train.dataset_store import analytics_config_from_entry, load_dataset_configs
+
+    configs = load_dataset_configs(research_root=research_root)
+    if ds_name in configs:
+        return analytics_config_from_entry(configs[ds_name])
+
+    if ds_name in REAL_CANONICAL_CONFIGS:
+        return REAL_CANONICAL_CONFIGS[ds_name]
+
+    cfg_path = ds_dir / "analytics_config.json"
+    if cfg_path.is_file():
+        try:
+            raw = json.loads(cfg_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                return AnalyticsConfig.from_dict(raw)
+        except Exception:
+            pass
+
+    default_mount, default_profile = _infer_dataset_defaults(ds_name)
+    session_path = ds_dir / "session.json"
+    if session_path.is_file():
+        try:
+            raw = json.loads(session_path.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                mount_mode = str(raw.get("mount_mode") or raw.get("recommended_mount_mode") or default_mount)
+                device_profile = str(raw.get("device_profile") or default_profile)
+                roi_raw = raw.get("bed_roi") or raw.get("auto_measured_bed_roi")
+                bed_roi = (
+                    BedROI.from_dict(roi_raw)
+                    if isinstance(roi_raw, dict) and device_profile != "portable_ir_service"
+                    else None
+                )
+                return AnalyticsConfig(
+                    mount_mode=mount_mode,
+                    device_profile=device_profile,
+                    bed_roi=bed_roi,
+                )
+        except Exception:
+            pass
+
+    default_roi = None if default_profile == "portable_ir_service" else BedROI(x0=28, y0=22, x1=81, y1=115)
+    return AnalyticsConfig(
+        mount_mode=default_mount,
+        device_profile=default_profile,
+        bed_roi=default_roi,
+    )
 
 
 def _ring_2px(mask: np.ndarray) -> np.ndarray:
@@ -76,6 +140,55 @@ def _splat(hm: np.ndarray, ch: int, fx: float, fy: float, sigma: float = 1.9) ->
     hm[ch] = np.maximum(hm[ch], np.exp(-0.5 * d2 / (sigma * sigma)).astype(np.float32))
 
 
+def build_keypoint_targets_from_instances(
+    sem_mask: np.ndarray,
+    instances: list[dict[str, Any]] | None,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Generate (center_hm, offset_map, offset_weight, kp_weight) from verified dual-person keypoints."""
+    center_hm = np.zeros((2, _HALF_H, _HALF_W), dtype=np.float32)
+    offset_map = np.zeros((2, _HALF_H, _HALF_W), dtype=np.float32)
+    offset_weight = np.zeros((_HALF_H, _HALF_W), dtype=np.float32)
+
+    human_mask = np.asarray(sem_mask) == 2
+    inst_list = [it for it in (instances or []) if isinstance(it, dict)]
+
+    if not inst_list:
+        # Confirmed empty-person frame teaches zero heatmaps; mask-only edit disables kp supervision
+        kp_weight = 0.0 if human_mask.any() else 1.0
+        return center_hm, offset_map, offset_weight, kp_weight
+
+    for inst in inst_list:
+        _splat(center_hm, 0, float(inst["cx"]), float(inst["cy"]), sigma=1.9)
+        _splat(center_hm, 1, float(inst["hx"]), float(inst["hy"]), sigma=1.6)
+
+    if human_mask.any():
+        ys_h, xs_h = np.where(human_mask)
+        best_k = np.zeros(len(xs_h), dtype=np.int32)
+        best_d2 = np.full(len(xs_h), 1e12, dtype=np.float32)
+        for k, inst in enumerate(inst_list):
+            d2 = (xs_h - float(inst["cx"])) ** 2 + (ys_h - float(inst["cy"])) ** 2
+            better = d2 < best_d2
+            best_k[better] = k
+            best_d2[better] = d2[better]
+
+        owner = np.full((HEIGHT, WIDTH), -1, dtype=np.int32)
+        owner[ys_h, xs_h] = best_k
+        h_owner = np.full((_HALF_H, _HALF_W), -1, dtype=np.int32)
+        for dy in (0, 1):
+            for dx in (0, 1):
+                sub = owner[dy::2, dx::2]
+                fill = (h_owner < 0) & (sub >= 0)
+                h_owner[fill] = sub[fill]
+        for k, inst in enumerate(inst_list):
+            sel = h_owner == k
+            if sel.any():
+                offset_map[0, sel] = (float(inst["cx"]) - _FULL_X_AT_HALF[sel]) / 40.0
+                offset_map[1, sel] = (float(inst["cy"]) - _FULL_Y_AT_HALF[sel]) / 40.0
+                offset_weight[sel] = 1.0
+
+    return center_hm, offset_map, offset_weight, 1.0
+
+
 def extract_real_scene_samples(
     samples_root: Path,
     *,
@@ -89,32 +202,43 @@ def extract_real_scene_samples(
     Raises ValueError if any strict holdout dataset (e.g. 135208) is explicitly requested.
     """
     samples_root = Path(samples_root)
+    inferred_root = samples_root.parent.parent if samples_root.parent.name == "datasets" else None
     if dataset_names is not None:
         for name in dataset_names:
-            if is_holdout_dataset(name):
+            if is_holdout_dataset(name, research_root=inferred_root):
                 raise ValueError(
                     f"Holdout dataset '{name}' must never be used for training or pseudo-labeling"
                 )
         target_names = list(dataset_names)
     else:
-        target_names = [
-            name for name in REAL_CANONICAL_CONFIGS if not is_holdout_dataset(name)
-        ]
+        target_names = (
+            sorted(
+                p.name
+                for p in samples_root.iterdir()
+                if p.is_dir()
+                and not is_holdout_dataset(p.name, research_root=inferred_root)
+                and any(p.rglob("*.bin"))
+            )
+            if samples_root.is_dir()
+            else []
+        )
 
     train_samples: list[dict[str, Any]] = []
     val_samples: list[dict[str, Any]] = []
 
     for ds_name in target_names:
-        if is_holdout_dataset(ds_name):
+        if is_holdout_dataset(ds_name, research_root=inferred_root):
             continue
         ds_dir = samples_root / ds_name
         if not ds_dir.is_dir():
             continue
-        bins = sort_bin_files(list(ds_dir.glob("*.bin")))
+        from ml_train.dataset_store import list_dataset_bins
+
+        bins = list_dataset_bins(ds_dir)
         if not bins:
             continue
 
-        cfg = REAL_CANONICAL_CONFIGS[ds_name]
+        cfg = _resolve_dataset_config(ds_name, ds_dir, research_root=inferred_root)
         bed_mask = cfg.bed_roi.build_mask() if cfg.bed_roi is not None else np.zeros((HEIGHT, WIDTH), dtype=bool)
         bed_ring = _ring_2px(bed_mask)
 

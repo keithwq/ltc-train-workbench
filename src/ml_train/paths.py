@@ -58,3 +58,37 @@ def resolve_dataset_dir(dataset_name: str, research_root: Path | None = None) ->
     if holdout_candidate.is_dir():
         return holdout_candidate
     return root / "datasets" / "train_batches" / dataset_name
+
+
+def get_dataset_configs_path(research_root: Path | None = None) -> Path:
+    """Return path to datasets/dataset_configs.json."""
+    root = Path(research_root) if research_root is not None else get_research_root()
+    return root / "datasets" / "dataset_configs.json"
+
+
+def get_annotations_root(research_root: Path | None = None) -> Path:
+    """Return path to datasets/annotations root directory."""
+    root = Path(research_root) if research_root is not None else get_research_root()
+    return root / "datasets" / "annotations"
+
+
+def get_scene_annotations_dir(research_root: Path | None = None) -> Path:
+    """Return path to datasets/annotations/scene directory."""
+    return get_annotations_root(research_root) / "scene"
+
+
+def get_action_annotations_dir(research_root: Path | None = None) -> Path:
+    """Return path to datasets/annotations/actions directory."""
+    return get_annotations_root(research_root) / "actions"
+
+
+def get_experiments_dir(research_root: Path | None = None) -> Path:
+    """Return path to research experiments directory."""
+    root = Path(research_root) if research_root is not None else get_research_root()
+    return root / "experiments"
+
+
+def get_candidate_models_dir(workbench_root: Path | None = None) -> Path:
+    """Return path to staging candidate ONNX models inside train-workbench."""
+    wb = Path(workbench_root) if workbench_root is not None else WORKBENCH_ROOT
+    return wb / "artifacts" / "candidate_models"

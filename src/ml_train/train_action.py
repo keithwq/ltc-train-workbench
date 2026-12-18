@@ -26,7 +26,14 @@ from ml_train.paths import WORKBENCH_ROOT, ensure_thermal_kit_on_path, get_ts_ro
 
 ensure_thermal_kit_on_path()
 
+from ml_train.dataset_store import (
+    assert_not_holdout,
+    get_analytics_config_for_dataset,
+    list_dataset_bins,
+    resolve_dataset_entry,
+)
 from ml_train.models_torch import ThermalActionNet
+from ml_train.paths import WORKBENCH_ROOT, ensure_thermal_kit_on_path, get_research_root, get_ts_root
 from ml_train.synth_generator import _render_person, generate_training_sequences
 from thermal_kit.analytics.config import AnalyticsConfig
 from thermal_kit.analytics.ml_action import (
@@ -215,6 +222,86 @@ def _collect_uncalibrated_room_negatives(
     return out
 
 
+def _collect_real_action_windows(
+    scene_onnx_path: Path,
+    action_annotations_dir: Path,
+    research_root: Path | None = None,
+) -> list[tuple[int, np.ndarray, int, np.ndarray]]:
+    """Harvest real (16, 18) track feature windows from action timeline JSONs (oversampled 3x)."""
+    action_annotations_dir = Path(action_annotations_dir)
+    if not action_annotations_dir.is_dir():
+        return []
+
+    collected: list[tuple[int, np.ndarray, int, np.ndarray]] = []
+    json_files = sorted(action_annotations_dir.glob("*.json"))
+    for ds_idx, jf in enumerate(json_files):
+        payload = json.loads(jf.read_text(encoding="utf-8"))
+        ds_name = str(payload.get("dataset") or jf.stem).strip()
+        assert_not_holdout(ds_name, research_root=research_root)
+
+        segments = payload.get("posture_segments") or []
+        events = payload.get("event_markers") or []
+        if not segments and not events:
+            continue
+
+        ds_dir, _ = resolve_dataset_entry(ds_name, research_root=research_root)
+        bins = list_dataset_bins(ds_dir)
+        if not bins:
+            continue
+
+        cfg = get_analytics_config_for_dataset(ds_name, research_root=research_root)
+        det = MlThermalDetector(cfg, model_path=scene_onnx_path)
+        trk = MultiPersonTracker(cfg)
+        prev_ts_ms: int | None = None
+
+        for fidx, bpath in enumerate(bins):
+            frame = parse_spi_frame(bpath.read_bytes(), verify_crc=False)
+            ts_ms = frame.header.timestamp_ms
+            if prev_ts_ms is None:
+                dt_s = 0.2
+            else:
+                raw_dt = (ts_ms - prev_ts_ms) / 1000.0
+                dt_s = float(np.clip(raw_dt, 0.05, 1.5)) if 0.0 < raw_dt < 10.0 else 0.2
+            prev_ts_ms = ts_ms
+
+            dets = det.detect(frame.temp_c, dt_s=dt_s)
+            tracks = trk.update(dets, dt_s=dt_s, ambient_c=det.last_ambient_c)
+            if fidx < 4 or not tracks:
+                continue
+
+            for tr in tracks:
+                if tr.missed_frames != 0 or tr.hits < 3:
+                    continue
+
+                # Match posture segment for this track (or track_id <= 0 wildcard)
+                matched_post: str | None = None
+                for seg in segments:
+                    seg_tid = int(seg.get("track_id", 1))
+                    if int(seg["start_frame"]) <= fidx <= int(seg["end_frame"]):
+                        if seg_tid <= 0 or seg_tid == tr.track_id or len(tracks) == 1:
+                            matched_post = str(seg["label"])
+
+                act_tgt = np.zeros(len(ACTION_EVENT_NAMES), dtype=np.float32)
+                has_event = False
+                for ev in events:
+                    ev_tid = int(ev.get("track_id", 1))
+                    rad = int(ev.get("window_radius", 8))
+                    if abs(fidx - int(ev["frame"])) <= rad:
+                        if ev_tid <= 0 or ev_tid == tr.track_id or len(tracks) == 1:
+                            ev_name = str(ev["event"])
+                            if ev_name in ACTION_EVENT_NAMES:
+                                act_tgt[ACTION_EVENT_NAMES.index(ev_name)] = 1.0
+                                has_event = True
+
+                if matched_post is None and not has_event:
+                    continue
+                post_idx = _POSTURE_TO_IDX.get(matched_post or "LYING_FLOOR", 0)
+                seq_feat = build_track_sequence(tr, cfg)
+                item = (30000 + ds_idx * 1000 + tr.track_id, seq_feat, post_idx, act_tgt)
+                collected.extend([item, item, item])
+    return collected
+
+
 def _evaluate_action(model: nn.Module, loader: DataLoader) -> dict[str, float]:
     model.eval()
     tp = np.zeros(4, dtype=np.float64)
@@ -312,7 +399,12 @@ def main() -> None:
     parser.add_argument("--batch-size", type=int, default=64)
     parser.add_argument("--lr", type=float, default=3e-3)
     parser.add_argument("--seed", type=int, default=20261217)
-    parser.add_argument("--real-annotations", type=Path, default=None, help="Optional synthetic-free fine-tune placeholder.")
+    parser.add_argument(
+        "--real-annotations",
+        type=Path,
+        default=None,
+        help="Optional directory of real action timeline JSONs (datasets/annotations/actions) to mix 3x.",
+    )
     args = parser.parse_args()
 
     if not args.scene_model.is_file():
@@ -334,6 +426,13 @@ def main() -> None:
     neg_items = _collect_uncalibrated_room_negatives(args.scene_model)
     tr_items.extend(ltc_items)
     tr_items.extend(neg_items)
+
+    real_window_count = 0
+    if args.real_annotations is not None and args.real_annotations.is_dir():
+        real_items = _collect_real_action_windows(args.scene_model, args.real_annotations)
+        real_window_count = len(real_items)
+        print(f"[action] Collected {real_window_count} real annotated (16, 18) windows (including 3x oversample)")
+        tr_items.extend(real_items)
 
     x_tr = np.stack([it[1] for it in tr_items], axis=0).astype(np.float32)
     p_tr = np.array([it[2] for it in tr_items], dtype=np.int64)
@@ -421,7 +520,12 @@ def main() -> None:
         "opset_version": 17,
         "max_abs_diff": float(max_diff),
         "val_metrics": best_metrics,
-        "train_source": "100%_synthetic_through_frozen_scene_v1_and_tracker",
+        "real_windows": int(real_window_count),
+        "train_source": (
+            "synthetic_plus_real_action_timelines_through_frozen_scene_v1"
+            if real_window_count > 0
+            else "100%_synthetic_through_frozen_scene_v1_and_tracker"
+        ),
         "holdout_real_leakage": 0,
         "train_seconds": round(time.perf_counter() - t0, 1),
     }
