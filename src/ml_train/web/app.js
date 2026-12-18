@@ -42,7 +42,14 @@
     jobPollTimer: null,
 
     experiments: [],
-    currentReport: null
+    currentReport: null,
+
+    missionTemplates: [],
+    missions: [],
+    activeMission: null,
+    selectedTemplateId: "fixed_full_finetune",
+    showCreateMission: false,
+    currentTab: "mission"
   };
 
   function byId(id) {
@@ -92,19 +99,298 @@
   }
 
   function activateTab(name) {
+    state.currentTab = name;
     document.querySelectorAll(".tab-btn").forEach(function (b) {
       b.classList.toggle("active", b.getAttribute("data-tab") === name);
     });
     document.querySelectorAll(".tab-panel").forEach(function (p) {
       p.classList.toggle("active", p.id === "tab-" + name);
     });
-    if (name === "scene") {
+    renderMissionBanner();
+    if (name === "mission") {
+      loadMissions();
+    } else if (name === "scene") {
       loadSceneSamplesList();
     } else if (name === "eval") {
       loadExperiments();
     } else if (name === "train") {
       loadJobs();
     }
+  }
+
+  // ---------------- TAB 0: MISSIONS & GUIDED WORKFLOW ----------------
+  function loadMissions() {
+    return apiJson("api/missions").then(function (d) {
+      state.missionTemplates = d.templates || [];
+      state.missions = d.missions || [];
+      state.activeMission = d.active_mission || null;
+      renderMissionSidebar();
+      renderMissionMain();
+      renderMissionBanner();
+    }).catch(function () {});
+  }
+
+  function renderMissionSidebar() {
+    var box = byId("mission-list");
+    if (!box) return;
+    box.innerHTML = "";
+    if (!state.missions.length) {
+      box.innerHTML = "<div class='muted' style='padding:8px'>暂无任务，请先在右侧选模板新建一个训练任务。</div>";
+      return;
+    }
+    state.missions.forEach(function (ms) {
+      var isAct = state.activeMission && state.activeMission.mission_id === ms.mission_id;
+      var el = document.createElement("div");
+      el.className = "list-item" + (isAct ? " active" : "");
+      el.innerHTML =
+        "<div><div><strong>" + ms.name + "</strong></div>" +
+        "<div class='muted mono'>" + ms.completed_steps + "/" + ms.total_steps + " 步 (" + ms.progress_pct + "%)</div></div>" +
+        "<span class='badge " + (ms.progress_pct >= 100 ? "badge-ok" : "badge-warn") + "'>" + ms.progress_pct + "%</span>";
+      el.addEventListener("click", function () {
+        state.showCreateMission = false;
+        apiJson("api/missions/" + encodeURIComponent(ms.mission_id) + "/activate", { method: "POST" })
+          .then(function () { loadMissions(); })
+          .catch(function (e) { toast(e.message, true); });
+      });
+      box.appendChild(el);
+    });
+  }
+
+  function renderTemplatePicker() {
+    var grid = byId("mission-template-grid");
+    if (!grid) return;
+    grid.innerHTML = "";
+    state.missionTemplates.forEach(function (tpl) {
+      var card = document.createElement("div");
+      card.className = "template-card" + (state.selectedTemplateId === tpl.id ? " active" : "");
+      card.innerHTML =
+        "<div class='template-card-head'><strong>" + tpl.title + "</strong><span class='badge badge-ok'>" + tpl.badge + "</span></div>" +
+        "<div class='muted'>" + tpl.description + "</div>" +
+        "<div class='mono muted' style='margin-top:6px'>步骤数: " + tpl.steps.length + " · " + tpl.duration_hint + "</div>";
+      card.addEventListener("click", function () {
+        state.selectedTemplateId = tpl.id;
+        renderTemplatePicker();
+      });
+      grid.appendChild(card);
+    });
+
+    var dsBox = byId("ms-new-datasets");
+    if (!dsBox) return;
+    dsBox.innerHTML = "";
+    state.datasets.forEach(function (ds) {
+      if (ds.is_holdout) return;
+      var lbl = document.createElement("label");
+      lbl.className = "ds-check-pill";
+      var cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.value = ds.name;
+      cb.checked = true;
+      lbl.appendChild(cb);
+      lbl.appendChild(document.createTextNode(ds.name + " (" + ds.frame_count + "帧)"));
+      dsBox.appendChild(lbl);
+    });
+  }
+
+  function jumpToGuidedStep(step) {
+    if (!step) return;
+    if (step.recommended_dataset) {
+      if (step.target_tab === "datasets") {
+        selectDataset(step.recommended_dataset);
+      } else if (step.target_tab === "action") {
+        var actSel = byId("action-ds-select");
+        if (actSel) {
+          actSel.value = step.recommended_dataset;
+          loadActionForDataset(step.recommended_dataset);
+        }
+      } else if (step.target_tab === "scene") {
+        var scSel = byId("scene-filter-ds");
+        if (scSel) scSel.value = step.recommended_dataset;
+      }
+    }
+    if (step.exp_id) {
+      var expIn = byId("job-bench-exp");
+      if (expIn && !expIn.value.trim()) expIn.value = step.exp_id;
+    }
+    activateTab(step.target_tab || "datasets");
+    toast("已引导至：" + step.title);
+  }
+
+  function toggleSkipStep(stepId, shouldSkip) {
+    var ms = state.activeMission;
+    if (!ms) return;
+    var cur = (ms.skipped_steps || []).slice();
+    var idx = cur.indexOf(stepId);
+    if (shouldSkip && idx < 0) cur.push(stepId);
+    if (!shouldSkip && idx >= 0) cur.splice(idx, 1);
+    apiJson("api/missions/" + encodeURIComponent(ms.mission_id), {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ skipped_steps: cur })
+    }).then(function () {
+      toast(shouldSkip ? "已本轮跳过该步骤" : "已恢复该步骤");
+      loadMissions();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function renderMissionMain() {
+    var wiz = byId("mission-wizard-card");
+    var det = byId("mission-detail-card");
+    if (!wiz || !det) return;
+
+    var showWizard = state.showCreateMission || !state.activeMission;
+    wiz.classList.toggle("hidden", !showWizard);
+    det.classList.toggle("hidden", showWizard);
+    byId("btn-cancel-new-mission").classList.toggle("hidden", !state.activeMission);
+    if (showWizard) {
+      renderTemplatePicker();
+      return;
+    }
+
+    var ms = state.activeMission;
+    byId("ms-detail-title").textContent = ms.name + " [" + ms.progress_pct + "%]";
+    byId("ms-detail-meta").textContent =
+      "模板: " + ms.template_title + " · 绑定训练集: " +
+      (ms.target_datasets && ms.target_datasets.length ? ms.target_datasets.join(", ") : "全部非留出训练集") +
+      " · 实验 ID: " + ms.exp_id;
+    byId("btn-ms-delete").classList.remove("hidden");
+    byId("ms-progress-fill").style.width = ms.progress_pct + "%";
+
+    var spot = byId("ms-spotlight");
+    spot.classList.remove("hidden");
+    if (ms.next_step) {
+      spot.classList.remove("done");
+      byId("ms-spot-badge").textContent = "当前建议第 " + ms.next_step.index + "/" + ms.total_steps + " 步";
+      byId("ms-spot-title").textContent = ms.next_step.title;
+      byId("ms-spot-why").textContent = "为什么做：" + ms.next_step.why;
+      byId("ms-spot-how").textContent = "怎么操作：" + ms.next_step.how;
+      byId("ms-spot-metric").textContent = "当前实时进度：" + ms.next_step.metric_text;
+      var goBtn = byId("btn-spot-go");
+      goBtn.textContent = ms.next_step.cta_label + " ->";
+      goBtn.onclick = function () { jumpToGuidedStep(ms.next_step); };
+    } else {
+      spot.classList.add("done");
+      byId("ms-spot-badge").textContent = "任务闭环完成";
+      byId("ms-spot-title").textContent = "本训练任务全流程已达成!";
+      byId("ms-spot-why").textContent = "所有步骤已完成或按需跳过。你可以新建下一轮训练任务，或在 Tab 5 复核实验。";
+      byId("ms-spot-how").textContent = "";
+      byId("ms-spot-metric").textContent = "总进度 " + ms.completed_steps + "/" + ms.total_steps + " 步 (100%)";
+      var doneBtn = byId("btn-spot-go");
+      doneBtn.textContent = "+ 开启新一轮任务";
+      doneBtn.onclick = function () {
+        state.showCreateMission = true;
+        renderMissionMain();
+      };
+    }
+
+    var stepper = byId("mission-stepper");
+    stepper.innerHTML = "";
+    (ms.steps || []).forEach(function (st) {
+      var card = document.createElement("div");
+      card.className = "step-card " + st.status;
+      var statusLabel = st.status === "done"
+        ? "已完成"
+        : (st.status === "in_progress" ? "进行中" : (st.status === "skipped" ? "已跳过" : "待开始"));
+      var leftHtml =
+        "<div style='flex:1; min-width:260px'>" +
+        "<div class='step-title-row'><span class='step-num'>" + st.index + "</span><strong>" + st.title + "</strong>" +
+        "<span class='badge " + (st.status === "done" ? "badge-ok" : "badge-warn") + "'>" + statusLabel + "</span>" +
+        "<span class='mono muted'>" + st.metric_text + "</span></div>" +
+        "<div class='muted' style='margin-top:4px'>" + st.why + "</div>" +
+        "<div style='margin-top:2px; font-size:12px'>" + st.how + "</div>" +
+        "</div>";
+      var rightDiv = document.createElement("div");
+      rightDiv.className = "btn-row";
+      var goB = document.createElement("button");
+      goB.className = "btn btn-sm " + (ms.next_step && ms.next_step.id === st.id ? "btn-primary" : "");
+      goB.textContent = st.cta_label;
+      goB.addEventListener("click", function () { jumpToGuidedStep(st); });
+      rightDiv.appendChild(goB);
+      if (st.can_skip && st.status !== "done") {
+        var skB = document.createElement("button");
+        skB.className = "btn btn-sm";
+        skB.textContent = st.status === "skipped" ? "恢复此步" : "本轮跳过";
+        skB.addEventListener("click", function () { toggleSkipStep(st.id, st.status !== "skipped"); });
+        rightDiv.appendChild(skB);
+      }
+      card.innerHTML = leftHtml;
+      card.appendChild(rightDiv);
+      stepper.appendChild(card);
+    });
+  }
+
+  function renderMissionBanner() {
+    var bar = byId("mission-guide-bar");
+    if (!bar) return;
+    var ms = state.activeMission;
+    if (!ms || state.currentTab === "mission") {
+      bar.classList.add("hidden");
+      return;
+    }
+    bar.classList.remove("hidden");
+    var next = ms.next_step;
+    byId("guide-bar-title").textContent =
+      "当前任务：" + ms.name + "（进度 " + ms.completed_steps + "/" + ms.total_steps + " 步 · " + ms.progress_pct + "%）";
+    byId("guide-bar-sub").textContent = next
+      ? ("第 " + next.index + " 步「" + next.title + "」：" + next.how + " [" + next.metric_text + "]")
+      : "当前任务全部步骤已完成！可返回任务向导开启新任务。";
+    var nextBtn = byId("btn-guide-next");
+    if (next) {
+      nextBtn.classList.remove("hidden");
+      nextBtn.textContent = next.cta_label + " ->";
+    } else {
+      nextBtn.classList.add("hidden");
+    }
+  }
+
+  function initMissionEvents() {
+    byId("btn-open-new-mission").addEventListener("click", function () {
+      state.showCreateMission = true;
+      renderMissionMain();
+    });
+    byId("btn-cancel-new-mission").addEventListener("click", function () {
+      state.showCreateMission = false;
+      renderMissionMain();
+    });
+    byId("btn-ms-refresh").addEventListener("click", loadMissions);
+    byId("btn-guide-refresh").addEventListener("click", loadMissions);
+    byId("btn-guide-home").addEventListener("click", function () { activateTab("mission"); });
+    byId("btn-guide-next").addEventListener("click", function () {
+      if (state.activeMission && state.activeMission.next_step) {
+        jumpToGuidedStep(state.activeMission.next_step);
+      }
+    });
+    byId("btn-ms-delete").addEventListener("click", function () {
+      if (!state.activeMission) return;
+      apiJson("api/missions/" + encodeURIComponent(state.activeMission.mission_id), { method: "DELETE" })
+        .then(function () {
+          toast("已删除训练任务");
+          loadMissions();
+        }).catch(function (e) { toast(e.message, true); });
+    });
+    byId("btn-create-mission").addEventListener("click", function () {
+      var dsChecks = document.querySelectorAll("#ms-new-datasets input[type='checkbox']:checked");
+      var chosen = [];
+      dsChecks.forEach(function (c) { chosen.push(c.value); });
+      if (!chosen.length) {
+        toast("请至少勾选 1 个训练数据批次", true);
+        return;
+      }
+      apiJson("api/missions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          template_id: state.selectedTemplateId,
+          name: byId("ms-new-name").value.trim(),
+          target_datasets: chosen,
+          scene_target_count: parseInt(byId("ms-new-scene-target").value, 10) || 10
+        })
+      }).then(function () {
+        state.showCreateMission = false;
+        byId("ms-new-name").value = "";
+        toast("训练任务已创建，按右侧建议开始下一步吧！");
+        loadMissions();
+      }).catch(function (e) { toast(e.message, true); });
+    });
   }
 
   function loadOverview() {
@@ -128,13 +414,14 @@
 
   // ---------------- TAB 1: DATASETS & BEDROI ----------------
   function loadDatasets() {
-    apiJson("api/datasets").then(function (d) {
+    return apiJson("api/datasets").then(function (d) {
       state.datasets = d.datasets || [];
       renderDatasetList();
       populateDatasetSelects();
       if (!state.selectedDataset && state.datasets.length) {
         selectDataset(state.datasets[0].name);
       }
+      renderTemplatePicker();
     }).catch(function (e) { toast(e.message, true); });
   }
 
@@ -408,6 +695,7 @@
       }).then(function () {
         toast("配置已保存至 dataset_configs.json");
         loadDatasets();
+        loadMissions();
       }).catch(function (e) { toast(e.message, true); });
     });
 
@@ -422,6 +710,7 @@
       }).then(function (d) {
         toast("已抽取 " + d.result.extracted_count + " 帧至场景标注");
         loadOverview();
+        loadMissions();
         activateTab("scene");
       }).catch(function (e) { toast(e.message, true); });
     });
@@ -705,6 +994,7 @@
       toast("场景标注已保存并标记核验: " + state.currentSample.sample_id);
       loadOverview();
       loadSceneSamplesList();
+      loadMissions();
       if (goNext) jumpNextUnverified();
     }).catch(function (e) { toast(e.message, true); });
   }
@@ -1044,6 +1334,7 @@
       }).then(function () {
         toast("动作时序标注已保存");
         loadOverview();
+        loadMissions();
       }).catch(function (e) { toast(e.message, true); });
     });
   }
@@ -1059,6 +1350,7 @@
       loadJobs();
       watchJob(d.job.job_id);
       loadOverview();
+      loadMissions();
     }).catch(function (e) { toast(e.message, true); });
   }
 
@@ -1101,6 +1393,7 @@
             state.jobPollTimer = null;
             loadJobs();
             loadOverview();
+            loadMissions();
             if (j.job_type === "benchmark_ab" && j.status === "succeeded") {
               toast("A/B 评测完成: " + (j.exp_id || ""));
               loadExperiments();
@@ -1244,6 +1537,7 @@
       }).then(function (d) {
         state.currentReport = d.report;
         renderReport(d.report);
+        loadMissions();
         toast("人工复核状态已记录");
       }).catch(function (e) { toast(e.message, true); });
     });
@@ -1259,6 +1553,7 @@
           sync_sanjia: true
         })
       }).then(function (d) {
+        loadMissions();
         toast("发布成功: " + (d.published.ts_models_dir || "code/ts + code/sanjia"));
       }).catch(function (e) { toast(e.message, true); });
     });
@@ -1266,12 +1561,13 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     initTabs();
+    initMissionEvents();
     initDatasetEvents();
     initSceneEvents();
     initActionEvents();
     initTrainEvents();
     initEvalEvents();
     loadOverview();
-    loadDatasets();
+    loadDatasets().then(loadMissions);
   });
 })();

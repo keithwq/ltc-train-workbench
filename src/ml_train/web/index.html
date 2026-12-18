@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>MI1602 训练与标注工作台 (:8769)</title>
-  <link rel="stylesheet" href="static/styles.css?v=20261218a" />
+  <link rel="stylesheet" href="static/styles.css?v=20261218b" />
 </head>
 <body>
   <header class="topbar">
@@ -24,18 +24,101 @@
   </header>
 
   <nav class="tabbar" role="tablist">
-    <button class="tab-btn active" data-tab="datasets">1. 数据集与床区 (BedROI)</button>
+    <button class="tab-btn active" data-tab="mission">0. 任务向导 (从这里开始)</button>
+    <button class="tab-btn" data-tab="datasets">1. 数据集与床区 (BedROI)</button>
     <button class="tab-btn" data-tab="scene">2. 场景分割与双人头肩</button>
     <button class="tab-btn" data-tab="action">3. 动作时序与边角 SOP</button>
     <button class="tab-btn" data-tab="train">4. 训练控制台</button>
     <button class="tab-btn" data-tab="eval">5. A/B 评测与门禁发布</button>
   </nav>
 
+  <div id="mission-guide-bar" class="guide-bar hidden">
+    <div class="guide-bar-text">
+      <div class="guide-bar-title" id="guide-bar-title">当前训练任务</div>
+      <div class="guide-bar-sub" id="guide-bar-sub">-</div>
+    </div>
+    <div class="btn-row">
+      <button class="btn btn-sm" id="btn-guide-refresh">刷新进度</button>
+      <button class="btn btn-sm" id="btn-guide-home">返回任务向导</button>
+      <button class="btn btn-sm btn-primary" id="btn-guide-next">前往当前建议步 -></button>
+    </div>
+  </div>
+
   <div id="toast-bar" class="toast hidden"></div>
 
   <main class="workspace">
+    <!-- TAB 0: MISSION WIZARD -->
+    <section id="tab-mission" class="tab-panel active">
+      <div class="two-col">
+        <aside class="card sidebar-card">
+          <div class="card-head">
+            <h2>我的训练任务</h2>
+            <button class="btn btn-sm btn-primary" id="btn-open-new-mission">+ 新建任务</button>
+          </div>
+          <div id="mission-list" class="list-scroll tall"></div>
+          <div class="divider"></div>
+          <div class="muted">
+            操作逻辑：先选择或新建一个“训练任务”，工作台会自动按模板拆解步骤、跟踪每步完成量，并在各页签顶部始终提示你下一步做什么。
+          </div>
+        </aside>
+
+        <div class="stage-card">
+          <div id="mission-wizard-card" class="card hidden">
+            <div class="card-head">
+              <h2>新建训练任务（选场景模板 -> 选训练集 -> 自动生成指导步骤）</h2>
+              <button class="btn btn-sm hidden" id="btn-cancel-new-mission">返回当前任务</button>
+            </div>
+            <h3>第 1 步：选择训练模板</h3>
+            <div id="mission-template-grid" class="template-grid"></div>
+            <div class="form-row">
+              <label class="grow">任务名称
+                <input type="text" id="ms-new-name" placeholder="例如：1218 固定款全流程微调（留空自动命名）" />
+              </label>
+              <label>目标核验场景帧数
+                <input type="number" id="ms-new-scene-target" value="10" min="1" max="100" class="input-xs" />
+              </label>
+            </div>
+            <h3>第 2 步：选择本次参与训练的数据批次（仅列出 `train_batches`，`holdout_eval` 留出集自动隔离保护）</h3>
+            <div id="ms-new-datasets" class="ds-check-grid"></div>
+            <div class="btn-row mt">
+              <button class="btn btn-primary" id="btn-create-mission">创建并开始分步指导</button>
+            </div>
+          </div>
+
+          <div id="mission-detail-card" class="card">
+            <div class="card-head">
+              <div>
+                <h2 id="ms-detail-title">尚未创建训练任务</h2>
+                <p class="muted" id="ms-detail-meta">点击左侧「+ 新建任务」，系统将手把手带您完成标定、标注、训练与 6 门禁发布。</p>
+              </div>
+              <div class="btn-row">
+                <button class="btn btn-sm" id="btn-ms-refresh">刷新状态</button>
+                <button class="btn btn-sm btn-danger hidden" id="btn-ms-delete">删除任务</button>
+              </div>
+            </div>
+            <div class="progress-track">
+              <div class="progress-fill" id="ms-progress-fill" style="width: 0%"></div>
+            </div>
+            <div id="ms-spotlight" class="spotlight-card hidden">
+              <div>
+                <div class="badge badge-ok" id="ms-spot-badge">当前建议下一步</div>
+                <h3 id="ms-spot-title" style="margin-top:6px">-</h3>
+                <div class="muted" id="ms-spot-why">-</div>
+                <div id="ms-spot-how" style="margin-top:4px">-</div>
+                <div class="mono muted" id="ms-spot-metric" style="margin-top:4px">-</div>
+              </div>
+              <button class="btn btn-accent" id="btn-spot-go">立即前往执行 -></button>
+            </div>
+            <h3>全流程任务路线图</h3>
+            <div id="mission-stepper" class="stepper-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
     <!-- TAB 1: DATASETS & BED ROI -->
-    <section id="tab-datasets" class="tab-panel active">
+    <section id="tab-datasets" class="tab-panel">
+      <div class="tab-guide-tip">本页操作口诀：选左侧训练批 -> 可选点「体检」扫坏帧 -> 框选或点选实际床区并点「保存数据集配置」 -> 填抽帧数点「抽取 6ch 关键帧去标注」。</div>
       <div class="two-col">
         <aside class="card sidebar-card">
           <div class="card-head">
@@ -108,6 +191,7 @@
 
     <!-- TAB 2: SCENE SEGMENTATION & KEYPOINTS -->
     <section id="tab-scene" class="tab-panel">
+      <div class="tab-guide-tip">本页操作口诀：选左侧样本 -> 按 [2]选床/[3]选人涂抹修正掩码 -> 按 [4][5] 点选 P1 中心与头部（双人再按 [6][7] 点 P2） -> 按 Ctrl+S 保存核验，按 N 跳下一张。</div>
       <div class="two-col">
         <aside class="card sidebar-card">
           <div class="card-head">
@@ -176,6 +260,7 @@
 
     <!-- TAB 3: ACTION TIMELINE & SOP CHECKLIST -->
     <section id="tab-action" class="tab-panel">
+      <div class="tab-guide-tip">本页操作口诀：选训练集 -> 播看关键帧并在动作起止处点「用当前帧」添加姿态区间，或在跌倒/俯身护理时刻点「打事件标记」 -> 点「保存动作标注 JSON」。</div>
       <div class="two-col">
         <aside class="card sidebar-card">
           <div class="card-head">
@@ -266,6 +351,7 @@
 
     <!-- TAB 4: TRAINING CONSOLE -->
     <section id="tab-train" class="tab-panel">
+      <div class="tab-guide-tip">本页操作口诀：常规按顺序执行「2. 训练 SceneNet」->「3. 训练 ActionNet」->「4. 启动 A/B 全量评测」（同一时间运行 1 个任务，下方实时显示日志）。</div>
       <div class="cards-grid">
         <div class="card">
           <h3>1. 批量抽取关键帧 (Prelabels + features.npz)</h3>
@@ -328,6 +414,7 @@
 
     <!-- TAB 5: EVALUATION & GATED PUBLISH -->
     <section id="tab-eval" class="tab-panel">
+      <div class="tab-guide-tip">本页操作口诀：选最新实验 -> 确认 5 项自动门禁全绿 -> 目视抽检下方 4 列对比图无误后勾选「Gate 6 人工签字」-> 发布候选模型至 ts 与 sanjia。</div>
       <div class="card">
         <div class="card-head">
           <div class="btn-row">
@@ -374,6 +461,6 @@
     </section>
   </main>
 
-  <script src="static/app.js?v=20261218a"></script>
+  <script src="static/app.js?v=20261218b"></script>
 </body>
 </html>

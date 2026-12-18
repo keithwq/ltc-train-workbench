@@ -28,6 +28,13 @@ from ml_train.dataset_store import (
     save_dataset_config,
 )
 from ml_train.job_manager import JobManager
+from ml_train.mission_store import (
+    activate_mission,
+    create_mission,
+    delete_mission,
+    list_missions_state,
+    update_mission,
+)
 from ml_train.paths import (
     WORKBENCH_ROOT,
     get_action_annotations_dir,
@@ -401,9 +408,82 @@ def create_app(
         except Exception as exc:
             return _handle_domain_error(exc)
 
+    async def missions_list_handler(_request: web.Request) -> web.Response:
+        try:
+            data = await asyncio.to_thread(
+                list_missions_state,
+                research_root=r_root,
+                workbench_root=w_root,
+                job_manager=jobs,
+            )
+            return web.json_response({"ok": True, **data})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def missions_create_handler(request: web.Request) -> web.Response:
+        try:
+            payload = await _read_json(request)
+            mission = await asyncio.to_thread(
+                create_mission,
+                payload,
+                research_root=r_root,
+                workbench_root=w_root,
+                job_manager=jobs,
+            )
+            return web.json_response({"ok": True, "mission": mission}, status=201)
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def mission_activate_handler(request: web.Request) -> web.Response:
+        mission_id = request.match_info["mission_id"]
+        try:
+            mission = await asyncio.to_thread(
+                activate_mission,
+                mission_id,
+                research_root=r_root,
+                workbench_root=w_root,
+                job_manager=jobs,
+            )
+            return web.json_response({"ok": True, "mission": mission})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def mission_patch_handler(request: web.Request) -> web.Response:
+        mission_id = request.match_info["mission_id"]
+        try:
+            payload = await _read_json(request)
+            mission = await asyncio.to_thread(
+                update_mission,
+                mission_id,
+                payload,
+                research_root=r_root,
+                workbench_root=w_root,
+                job_manager=jobs,
+            )
+            return web.json_response({"ok": True, "mission": mission})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
+    async def mission_delete_handler(request: web.Request) -> web.Response:
+        mission_id = request.match_info["mission_id"]
+        try:
+            res = await asyncio.to_thread(
+                delete_mission,
+                mission_id,
+                workbench_root=w_root,
+            )
+            return web.json_response({"ok": True, **res})
+        except Exception as exc:
+            return _handle_domain_error(exc)
+
     app.router.add_get("/", index_handler)
     app.router.add_get("/static/{filename:.+}", static_handler)
     app.router.add_get("/api/overview", overview_handler)
+    app.router.add_get("/api/missions", missions_list_handler)
+    app.router.add_post("/api/missions", missions_create_handler)
+    app.router.add_post("/api/missions/{mission_id}/activate", mission_activate_handler)
+    app.router.add_patch("/api/missions/{mission_id}", mission_patch_handler)
+    app.router.add_delete("/api/missions/{mission_id}", mission_delete_handler)
     app.router.add_get("/api/datasets", datasets_list_handler)
     app.router.add_get("/api/datasets/{name}/health", dataset_health_handler)
     app.router.add_get("/api/datasets/{name}/frame", dataset_frame_handler)

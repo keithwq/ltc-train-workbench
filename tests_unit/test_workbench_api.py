@@ -171,3 +171,74 @@ class TestWorkbenchServerApi(AioHTTPTestCase):
             json={"exp_id": "exp_demo_gate", "confirm_human_signoff": False},
         )
         self.assertEqual(blocked.status, 412)
+
+    async def test_mission_lifecycle_progress_and_holdout_guard(self) -> None:
+        init_res = await (await self.client.get("/api/missions")).json()
+        self.assertEqual(len(init_res["templates"]), 4)
+        self.assertEqual(init_res["missions"], [])
+
+        # Holdout targeting must be rejected with HTTP 403
+        deny_ms = await self.client.post(
+            "/api/missions",
+            json={
+                "template_id": "fixed_full_finetune",
+                "target_datasets": ["ASH01202_20261216_135208"],
+            },
+        )
+        self.assertEqual(deny_ms.status, 403)
+
+        # Create mission targeting room_train_01 with scene_target_count=2
+        created_resp = await self.client.post(
+            "/api/missions",
+            json={
+                "template_id": "fixed_full_finetune",
+                "name": "Test Full Guided Flow",
+                "target_datasets": ["room_train_01"],
+                "scene_target_count": 2,
+            },
+        )
+        self.assertEqual(created_resp.status, 201)
+        created = (await created_resp.json())["mission"]
+        ms_id = created["mission_id"]
+        self.assertEqual(created["next_step"]["id"], "select_and_roi")
+        self.assertEqual(created["completed_steps"], 0)
+
+        # Step 1: save BedROI config -> select_and_roi becomes done, next_step -> extract_keyframes
+        await self.client.put(
+            "/api/datasets/room_train_01/config",
+            json={"mount_mode": "top_down", "device_profile": "fixed_dual_modal", "bed_roi": {"x0": 10, "y0": 10, "x1": 90, "y1": 90}},
+        )
+        after_roi = (await (await self.client.get("/api/missions")).json())["active_mission"]
+        self.assertEqual(after_roi["next_step"]["id"], "extract_keyframes")
+        self.assertEqual(after_roi["completed_steps"], 1)
+
+        # Step 2: extract keyframes -> extract_keyframes done, next_step -> annotate_scene
+        ext = await (await self.client.post("/api/datasets/room_train_01/extract-keyframes", json={"count": 3})).json()
+        sample_ids = ext["result"]["sample_ids"]
+        after_ext = (await (await self.client.get("/api/missions")).json())["active_mission"]
+        self.assertEqual(after_ext["next_step"]["id"], "annotate_scene")
+        self.assertEqual(after_ext["completed_steps"], 2)
+
+        # Step 3: verify 2 scene samples -> annotate_scene done, next_step -> annotate_action
+        zero_mask = base64.b64encode(np.zeros((HEIGHT, WIDTH), dtype=np.uint8).tobytes()).decode("ascii")
+        for sid in sample_ids[:2]:
+            await self.client.put(
+                f"/api/scene/samples/{sid}",
+                json={"mask_base64": zero_mask, "instances": [], "verified": True},
+            )
+        after_sc = (await (await self.client.get("/api/missions")).json())["active_mission"]
+        self.assertEqual(after_sc["next_step"]["id"], "annotate_action")
+        self.assertEqual(after_sc["completed_steps"], 3)
+
+        # Step 4: skip annotate_action via PATCH -> next_step becomes train_models
+        patched = await (
+            await self.client.patch(f"/api/missions/{ms_id}", json={"skipped_steps": ["annotate_action"]})
+        ).json()
+        self.assertEqual(patched["mission"]["next_step"]["id"], "train_models")
+        self.assertEqual(patched["mission"]["completed_steps"], 4)
+
+        # Delete mission cleanly
+        del_res = await self.client.delete(f"/api/missions/{ms_id}")
+        self.assertEqual(del_res.status, 200)
+        final_list = await (await self.client.get("/api/missions")).json()
+        self.assertEqual(final_list["missions"], [])

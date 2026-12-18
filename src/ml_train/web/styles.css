@@ -307,3 +307,135 @@ canvas {
 }
 .toast.err { border-color: var(--danger); background: #450a0a; }
 .hidden { display: none !important; }
+
+/* MISSION WIZARD & GUIDED BANNER */
+.guide-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 18px;
+  background: linear-gradient(90deg, rgba(2,132,199,0.22), rgba(245,158,11,0.12));
+  border-bottom: 1px solid rgba(56,189,248,0.45);
+  flex-wrap: wrap;
+}
+.guide-bar-text { display: flex; flex-direction: column; gap: 2px; }
+.guide-bar-title { font-weight: 600; color: #f8fafc; font-size: 12.5px; }
+.guide-bar-sub { color: #cbd5e1; font-size: 11.5px; }
+
+.tab-guide-tip {
+  background: rgba(56,189,248,0.08);
+  border: 1px solid rgba(56,189,248,0.28);
+  border-radius: 6px;
+  padding: 7px 10px;
+  margin-bottom: 10px;
+  color: #bae6fd;
+  font-size: 12px;
+}
+
+.template-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin: 10px 0;
+}
+.template-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+.template-card:hover { border-color: var(--primary); }
+.template-card.active {
+  border-color: var(--primary);
+  background: rgba(56,189,248,0.14);
+}
+.template-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.ds-check-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 6px 0;
+}
+.ds-check-pill {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.progress-track {
+  height: 10px;
+  background: #0b0f17;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 8px 0 12px;
+}
+.progress-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--primary), var(--ok));
+  transition: width 0.25s ease;
+}
+
+.spotlight-card {
+  background: linear-gradient(135deg, rgba(2,132,199,0.20), rgba(19,26,38,0.95));
+  border: 1px solid var(--primary);
+  border-radius: 8px;
+  padding: 12px 14px;
+  margin-bottom: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.spotlight-card.done {
+  border-color: var(--ok);
+  background: linear-gradient(135deg, rgba(34,197,94,0.16), rgba(19,26,38,0.95));
+}
+
+.stepper-list { display: flex; flex-direction: column; gap: 8px; }
+.step-card {
+  background: var(--panel-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--border);
+  border-radius: 6px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.step-card.done { border-left-color: var(--ok); }
+.step-card.in_progress { border-left-color: var(--primary); background: rgba(56,189,248,0.09); }
+.step-card.skipped { border-left-color: var(--muted); opacity: 0.72; }
+.step-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.step-num {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+.step-card.done .step-num { background: rgba(34,197,94,0.2); border-color: var(--ok); color: #86efac; }
+.step-card.in_progress .step-num { background: rgba(56,189,248,0.25); border-color: var(--primary); color: #bae6fd; }
